@@ -440,3 +440,69 @@ async fn imported_drafts_require_complete_content_before_editing_or_sending() {
     assert_eq!(reopened.body_text, "original body");
     assert_eq!(reopened.bcc[0].email, "blind@example.invalid");
 }
+
+#[tokio::test]
+async fn server_reply_drafts_open_as_replies_when_their_parent_is_synced() {
+    let tmp = tempfile::tempdir().unwrap();
+    let core = Core::start(Paths::for_tests(tmp.path())).await.unwrap();
+    // A reply drafted outside Comail (Gmail web, another client, an agent):
+    // it has reply headers but no drafts_meta row.
+    core.db
+        .write(|conn| {
+            conn.execute_batch(
+                "INSERT INTO accounts
+                   (id,email,provider,auth_kind,username,imap_host,imap_port,smtp_host,smtp_port,created_at)
+                   VALUES (1,'first@example.invalid','imap','password','first','localhost',993,'localhost',465,0);
+                 INSERT INTO folders (id,account_id,imap_name,role,uidvalidity)
+                   VALUES (1,1,'Drafts','drafts',91), (2,1,'INBOX','inbox',92);
+                 INSERT INTO threads (id,account_id,subject_norm) VALUES (1,1,'thanksgiving');
+                 INSERT INTO messages
+                   (id,account_id,thread_id,folder_id,uid,message_id,subject,date,is_draft,body_state)
+                   VALUES (1,1,1,2,1,'root@example.invalid','Happy Thanksgiving',1000,0,'cached'),
+                          (2,1,1,2,2,'parent@example.invalid','RE: Happy Thanksgiving',2000,0,'cached'),
+                          (10,1,1,1,10,'reply-draft@example.invalid','RE: Happy Thanksgiving',3000,1,'cached'),
+                          (11,1,1,1,11,'orphan-draft@example.invalid','Re: elsewhere',3000,1,'cached');
+                 INSERT INTO message_bodies (message_id,text_body)
+                   VALUES (10,'Totally fair, enjoy the holidays!'), (11,'orphan body');
+                 INSERT INTO message_refs (message_id,ref_message_id)
+                   VALUES (2,'root@example.invalid'),
+                          (10,'root@example.invalid'), (10,'parent@example.invalid'),
+                          (10,'unsynced@example.invalid'),
+                          (11,'elsewhere@example.invalid');",
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let opened = core.get_draft(10).await.unwrap();
+    assert_eq!(opened.mode, "reply");
+    assert_eq!(opened.in_reply_to_message_id, Some(2));
+    assert_eq!(opened.body_text, "Totally fair, enjoy the holidays!");
+
+    let mut edited = core.reopen_draft(10).await.unwrap();
+    assert_eq!(edited.in_reply_to_message_id, Some(2));
+    edited.body_text = "Totally fair, enjoy the holidays! Talk in January.".into();
+    let saved = core.save_draft(edited).await.unwrap();
+    assert_eq!(saved, 10);
+    let reopened = core.get_draft(saved).await.unwrap();
+    assert_eq!(reopened.mode, "reply");
+    assert_eq!(reopened.in_reply_to_message_id, Some(2));
+    assert_eq!(
+        reopened.body_text,
+        "Totally fair, enjoy the holidays! Talk in January."
+    );
+
+    core.queue_send(QueueSendArgs {
+        draft_id: saved,
+        send_at: Some(now_ms() + 86_400_000),
+        follow_up_at: None,
+    })
+    .await
+    .unwrap();
+
+    // Nothing it references is synced: Comail cannot rebuild its reply
+    // headers, so it still sends the user to the mail provider.
+    let error = core.get_draft(11).await.unwrap_err();
+    assert!(error.to_string().contains("Open the original draft"));
+}

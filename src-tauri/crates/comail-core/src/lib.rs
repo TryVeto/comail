@@ -6507,6 +6507,17 @@ fn ensure_draft_content_available(conn: &rusqlite::Connection, draft_id: i64) ->
             },
         )
         .optional()?;
+    // A server reply Comail did not write can still be edited when the message
+    // it answers is synced: sending rebuilds its headers from that message.
+    let content = match content {
+        Some((body, files, recipients, true)) => Some((
+            body,
+            files,
+            recipients,
+            server_reply_parent(conn, draft_id)?.is_none(),
+        )),
+        other => other,
+    };
     if let Some((missing_body, missing_files, recipients, missing_reply)) = content
         && (missing_body
             || missing_files
@@ -6522,6 +6533,47 @@ fn ensure_draft_content_available(conn: &rusqlite::Connection, draft_id: i64) ->
     Ok(())
 }
 
+/// The message a server draft answers when Comail has no drafts_meta row for
+/// it, as with drafts written in Gmail, another client or by an agent. Its
+/// reply headers name the replied-to message and that message's ancestors, so
+/// the newest synced, non-draft message among them is the one it answers.
+/// One in the draft's own account wins over a copy in another account.
+fn server_reply_parent(conn: &rusqlite::Connection, draft_id: i64) -> Result<Option<i64>> {
+    Ok(conn
+        .query_row(
+            "SELECT p.id FROM messages d
+             JOIN message_refs r ON r.message_id = d.id
+             JOIN messages p ON p.account_id IN (SELECT id FROM accounts)
+                            AND p.message_id = r.ref_message_id
+                            AND p.is_draft = 0 AND p.id != d.id
+             WHERE d.id = ?1
+             ORDER BY p.account_id = d.account_id DESC, p.date DESC, p.id DESC
+             LIMIT 1",
+            [draft_id],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+/// The message a draft replies to: the one Comail saved with it, or for a
+/// server draft Comail did not write, the one its reply headers name.
+pub(crate) fn draft_reply_parent(
+    conn: &rusqlite::Connection,
+    draft_id: i64,
+) -> Result<Option<i64>> {
+    let saved = conn
+        .query_row(
+            "SELECT in_reply_to_message_id FROM drafts_meta WHERE message_id = ?1",
+            [draft_id],
+            |row| row.get::<_, Option<i64>>(0),
+        )
+        .optional()?;
+    match saved {
+        Some(parent) => Ok(parent),
+        None => server_reply_parent(conn, draft_id),
+    }
+}
+
 fn load_draft(conn: &rusqlite::Connection, draft_id: i64) -> Result<SaveDraftArgs> {
     ensure_draft_content_available(conn, draft_id)?;
     let mut draft = conn
@@ -6529,7 +6581,8 @@ fn load_draft(conn: &rusqlite::Connection, draft_id: i64) -> Result<SaveDraftArg
             "SELECT m.account_id, m.to_json, m.cc_json, m.bcc_json, m.subject,
                     COALESCE(b.text_body, ''), b.html_body,
                     COALESCE(dm.mode, 'new'), dm.in_reply_to_message_id,
-                    m.is_draft, dm.planned_send_at, COALESCE(dm.planned_done, 0)
+                    m.is_draft, dm.planned_send_at, COALESCE(dm.planned_done, 0),
+                    dm.message_id IS NULL
              FROM messages m
              LEFT JOIN message_bodies b ON b.message_id = m.id
              LEFT JOIN drafts_meta dm ON dm.message_id = m.id
@@ -6554,6 +6607,7 @@ fn load_draft(conn: &rusqlite::Connection, draft_id: i64) -> Result<SaveDraftArg
                         planned_done: row.get::<_, i64>(11)? != 0,
                     },
                     is_draft,
+                    row.get::<_, bool>(12)?,
                 ))
             },
         )
@@ -6561,6 +6615,14 @@ fn load_draft(conn: &rusqlite::Connection, draft_id: i64) -> Result<SaveDraftArg
         .ok_or_else(|| CoreError::NotFound("draft".into()))?;
     if !draft.1 {
         return Err(CoreError::NotFound("draft".into()));
+    }
+    // A server reply opens as a reply, so the composer shows what it answers
+    // and saving keeps the link.
+    if draft.2
+        && let Some(parent) = server_reply_parent(conn, draft_id)?
+    {
+        draft.0.mode = "reply".into();
+        draft.0.in_reply_to_message_id = Some(parent);
     }
 
     let mut stmt = conn.prepare(

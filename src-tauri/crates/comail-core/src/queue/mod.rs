@@ -1612,30 +1612,8 @@ async fn send_action(
         .read(move |conn| {
             crate::ensure_draft_content_available(conn, draft_id)?;
             let detail = repo::messages::detail(conn, draft_id)?;
-            // Reference chain from the replied-to message.
-            let irt: Option<i64> = conn
-                .query_row(
-                    "SELECT in_reply_to_message_id FROM drafts_meta WHERE message_id = ?1",
-                    rusqlite::params![draft_id],
-                    |r| r.get(0),
-                )
-                .unwrap_or(None);
-            let mut refs: Vec<String> = Vec::new();
-            let mut in_reply_to: Option<String> = None;
-            if let Some(parent_id) = irt {
-                let mut stmt =
-                    conn.prepare("SELECT ref_message_id FROM message_refs WHERE message_id = ?1")?;
-                refs = stmt
-                    .query_map(rusqlite::params![parent_id], |r| r.get::<_, String>(0))?
-                    .collect::<rusqlite::Result<Vec<_>>>()?;
-                if let Some(parent) = repo::messages::get_row(conn, parent_id)?
-                    && let Some(pmid) = parent.message_id
-                {
-                    refs.push(pmid.clone());
-                    in_reply_to = Some(pmid);
-                }
-            }
-            Ok((detail, (refs, in_reply_to)))
+            let references = reply_headers(conn, draft_id)?;
+            Ok((detail, references))
         })
         .await?;
 
@@ -1920,9 +1898,79 @@ fn mime_guess_from_name(name: &str) -> String {
     .to_string()
 }
 
+/// The References chain (oldest first) and In-Reply-To for a draft: the
+/// replied-to message's own chain and Message-ID, after any older references
+/// the draft carries itself.
+pub(crate) fn reply_headers(
+    conn: &rusqlite::Connection,
+    draft_id: i64,
+) -> Result<(Vec<String>, Option<String>)> {
+    // Reference chain from the replied-to message.
+    let irt = crate::draft_reply_parent(conn, draft_id)?;
+    let mut stmt = conn.prepare("SELECT ref_message_id FROM message_refs WHERE message_id = ?1")?;
+    let mut refs: Vec<String> = Vec::new();
+    let mut in_reply_to: Option<String> = None;
+    if let Some(parent_id) = irt {
+        refs = stmt
+            .query_map(rusqlite::params![parent_id], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        if let Some(parent) = repo::messages::get_row(conn, parent_id)?
+            && let Some(pmid) = parent.message_id
+        {
+            refs.push(pmid.clone());
+            in_reply_to = Some(pmid);
+        }
+    }
+    // A draft written elsewhere may name older messages that were never
+    // synced or that the parent's own headers dropped. Keep them, oldest
+    // first, ahead of the parent's chain.
+    if irt.is_some() {
+        let own: Vec<String> = stmt
+            .query_map(rusqlite::params![draft_id], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let older: Vec<String> = own.into_iter().filter(|r| !refs.contains(r)).collect();
+        refs.splice(0..0, older);
+    }
+    Ok((refs, in_reply_to))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn server_reply_headers_keep_the_drafts_own_older_references() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = crate::config::Paths::for_tests(root.path());
+        let db = crate::db::Db::open(&paths.db_file()).unwrap();
+        let (refs, in_reply_to) = db
+            .write(|conn| {
+                crate::db::testutil::seed_account(conn);
+                conn.execute_batch(
+                    "INSERT INTO threads (id,account_id,subject_norm) VALUES (1,1,'thanksgiving');
+                     INSERT INTO messages (id,account_id,thread_id,message_id,date,is_draft)
+                       VALUES (1,1,1,'root@example.invalid',1000,0),
+                              (2,1,1,'parent@example.invalid',2000,0),
+                              (10,1,1,'reply-draft@example.invalid',3000,1);
+                     INSERT INTO message_refs (message_id,ref_message_id)
+                       VALUES (2,'root@example.invalid'),
+                              (10,'root@example.invalid'), (10,'parent@example.invalid'),
+                              (10,'unsynced@example.invalid');",
+                )?;
+                reply_headers(conn, 10)
+            })
+            .await
+            .unwrap();
+        assert_eq!(in_reply_to.as_deref(), Some("parent@example.invalid"));
+        assert_eq!(
+            refs,
+            [
+                "unsynced@example.invalid",
+                "root@example.invalid",
+                "parent@example.invalid"
+            ]
+        );
+    }
 
     #[tokio::test]
     async fn partial_delete_batch_preserves_done_members_on_error() {
