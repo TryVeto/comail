@@ -66,8 +66,11 @@ avatar layout with sender photos and bundled tabs. Switch any time in
 
 ## Get Comail
 
+The [Veto escrow preview](docs/escrow-preview.md) runs locally in your browser with
+fictional email. The Veto Windows pilot installer is not available.
+
 Grab the installer for your platform from the
-[latest release](https://github.com/NextOSP/comail/releases/latest):
+[latest upstream release](https://github.com/NextOSP/comail/releases/latest):
 
 | Platform | Download |
 | --- | --- |

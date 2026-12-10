@@ -14,6 +14,7 @@ export default defineConfig(async () => ({
   build: {
     outDir: "build/dist",
     emptyOutDir: true,
+    rolldownOptions: { input: ["index.html", "escrow.html"] },
   },
 
   // Exposed so mock/browser dev can show a version without the Tauri app API.

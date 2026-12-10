@@ -9,7 +9,10 @@ import { Button } from "../ui/Button";
 import { FormField as Field, inputCls, Segmented, Select } from "../ui/Field";
 import { useBetaUi } from "../../lib/betaUi";
 import { fx, FxInput, FxTextarea } from "../settings/betaKit";
+import { MicrosoftLogo } from "./MicrosoftLogo";
 import s from "./onboarding.module.css";
+
+export { MicrosoftLogo } from "./MicrosoftLogo";
 
 /**
  * Account connection, shared by the first-run flow (OnboardingFlow) and the
@@ -104,17 +107,6 @@ export function GoogleLogo({ size = 16 }: { size?: number }) {
       <path fill="#34A853" d="M12 24c3.24 0 5.96-1.07 7.94-2.9l-3.88-3.01c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.71-4.95H1.28v3.1A12 12 0 0 0 12 24z" />
       <path fill="#FBBC05" d="M5.29 14.29a7.2 7.2 0 0 1 0-4.58v-3.1H1.28a12 12 0 0 0 0 10.78l4.01-3.1z" />
       <path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.59 1.8l3.44-3.44A11.97 11.97 0 0 0 12 0 12 12 0 0 0 1.28 6.61l4.01 3.1C6.23 6.87 8.88 4.76 12 4.76z" />
-    </svg>
-  );
-}
-
-export function MicrosoftLogo({ size = 16 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden>
-      <path fill="#F25022" d="M1 1h10.5v10.5H1z" />
-      <path fill="#7FBA00" d="M12.5 1H23v10.5H12.5z" />
-      <path fill="#00A4EF" d="M1 12.5h10.5V23H1z" />
-      <path fill="#FFB900" d="M12.5 12.5H23V23H12.5z" />
     </svg>
   );
 }

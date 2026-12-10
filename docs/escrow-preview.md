@@ -1,0 +1,32 @@
+# Comail for escrow: Windows-first preview
+
+Run `pnpm install --frozen-lockfile`, `pnpm test`, and `pnpm build`. To open the build locally, run `pnpm preview --host 127.0.0.1 --port 44657 --strictPort`, then open [the onboarding preview](http://127.0.0.1:44657/escrow.html) in Dew. The [Veto download page](http://127.0.0.1:44657/escrow.html?view=download) is part of the same build.
+
+## Verification walk
+
+1. Choose **Continue with Microsoft 365**. In the simulation, try **Admin approval required** and **Sign-in failed**; retry from either screen. Select **Account approved**, then **Open sample inbox**. The preview neither collects credentials nor calls Microsoft.
+2. Open **File recap** on Oakridge's **Friday status**. Confirm **Signed amendment** and **HOA demand**; follow the **Opening packet** or **Oakridge Village HOA** citation into the original email. On desktop the recap stays open and the reader takes focus.
+3. Select Balboa's **Status for 1142 Balboa Blvd**. Confirm **Insurance binder** is the only open item. Expand **Owner evidence**: Hayden Brooks volunteered to follow up. Follow that link, then select **Office hours next week** under **Unmatched**. No data from either file should appear in its recap.
+4. Focus **File recap** with Tab and open with Enter. Press Escape with the recap open: it closes and focus returns to **File recap**. At 390 CSS px, the recap uses the main area; it closes when you follow a source back to the reader. Ctrl+K (Cmd+K on Mac) opens search. Try `26-4821` (six Oakridge emails), `1142 Balboa Blvd` (six Balboa emails), and `Daniel Okafor` (one message naming the buyer in its body).
+5. On a message that does not need review, choose **Stage a sample reply**, enter text, and **Save local draft**. Open **Drafts** after a reload to check persistence. The preview has no send action, mail endpoint, or live mailbox. Its page policy allows local assets and blocks programmatic connections and form submissions. Closing the tab leaves drafts in this browser's site storage; clearing site data removes them. **Windows download** leads to the Veto page with the **Installer unavailable** status and a link back to the sample.
+
+## Fixture provenance and release boundary
+
+The preview uses normalized Oakridge and Balboa `.eml` fixtures from [Spec 4 at `8570f3e`](https://github.com/TryVeto/veto-v0/tree/8570f3e2cc56326a4c5b53590561e03ed8de7b7b/apps/escrow-inbox), plus a fictional unmatched note. The numbered fixture IDs link to the same message in the preview reader. Bank identifiers were omitted. A flag is a fixture review state, not a live verification of mail authentication. The recap omits flagged mail and quotes the retained source text verbatim. Requests without an explicit owner stay unassigned.
+
+## Two-week pilot acceptance: speed and search only
+
+Outlook stays installed and remains the place the officer replies to and manages mail. The recap and local draft editor are fictional examples. Neither runs against live mail in the first pilot. No automatic sorting is claimed. The preview does not use a model or provider key.
+
+The existing native Comail Microsoft sign-in opens the system browser but is **ineligible for the pilot**: it requests SMTP send, broad IMAP operations, and calendar and meeting writes. A pilot build needs a separate native read-only path, with a delegated app assigned to the pilot user and Microsoft Graph reads restricted to their `/me` mailbox. Start with `Mail.ReadBasic` if mail headers and participants meet the agreed cases. If the test needs file numbers, addresses, or names inside message bodies, use delegated `Mail.Read`, which can return bodies, after the office approves that access. See [Microsoft's list messages permissions](https://learn.microsoft.com/en-us/graph/api/user-list-messages?view=graph-rest-1.0). No `Mail.Send`, `SMTP.Send`, `Mail.ReadWrite`, application-wide access, or calendar, meeting, and contacts permissions. Confirm any additional sign-in or refresh scope needed by the desktop flow separately.
+
+Run these checks in an authorized, isolated Microsoft 365 test tenant and clean Windows x64 environment before calling the pilot ready:
+
+| Check | What counts as proof |
+| --- | --- |
+| Search and speed | Seed files with the same number/address/person matrix, including values that appear only in bodies, overlapping names, no-match cases, and recent additions. Check the exact results and omissions against Outlook. Record time from query entry to results for cold and warm searches, and time a cold start and first index on hardware and mailbox size representative of the pilot. Compare the same cases in Outlook before making a speed claim. |
+| Permission and network boundary | Capture the delegated consent and granted scope names without storing tokens. During sign-in, indexing, opening mail, searching, restart, and idle, inspect process-attributed egress and the source's request allowlist. Mail reads may go to Microsoft Graph and sign-in to Microsoft Entra; verify no Veto/cloud mail copy, provider/model/key path, mail-bearing telemetry, remote message assets, or other destination receives a synthetic canary. Verify the app has no SMTP path, no Graph mailbox write route, and AI is disabled in the build, not merely hidden. |
+| Outlook unchanged | Take before/after snapshots of the seeded mailbox from the test harness: message IDs and folder placement, unread/flag/category state, Drafts, Sent Items, Deleted Items, and Outlook setup. Open an unread message and run searches in the pilot app; confirm Outlook still shows it unread and the snapshots agree. Keep the same test account, folders, sign-in, and Outlook settings. |
+| Windows and local data | Verify publisher signature, clean signed x64 install and launch, authorized test sign-in and sync after a full restart, then a signed in-app update from a prior build. Record where the build keeps its local data and tokens. Verify close, explicit data clearing, and uninstall separately; do not claim any removes cached mail until file and credential-store checks prove it. |
+
+There is no signed, verified Veto x64 pilot installer. The download page does not link to the upstream installer. Real Windows install, tenant consent, read-only access and Outlook invariance have not been verified. Any later AI use requires explicit office consent, counsel/security review, verified provider retention, and no shared client-side provider key.
