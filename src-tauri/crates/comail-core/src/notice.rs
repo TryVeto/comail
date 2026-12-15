@@ -11,7 +11,7 @@ use crate::error::{CoreError, Result};
 /// Where the notice lives. GitHub redirects this address if the repository
 /// moves, and the client follows https redirects.
 pub const NOTICE_URL: &str =
-    "https://raw.githubusercontent.com/NextOSP/comail/master/NOTIFICATION.md";
+    "https://raw.githubusercontent.com/TryVeto/comail/master/NOTIFICATION.md";
 
 /// A notice is a few lines; anything bigger is not one.
 const MAX_BYTES: usize = 16 * 1024;

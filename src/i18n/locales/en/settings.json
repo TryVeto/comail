@@ -1049,7 +1049,8 @@
     "shortcuts": "Change the keys for any command. Click a shortcut to record new keys.",
     "about": "Version, updates and diagnostics.",
     "storage": "Where your mail data lives on this computer, and moving it to another drive.",
-    "mcp": "Let Claude, ChatGPT, Cursor, VS Code and other AI apps use your mail through MCP."
+    "mcp": "Let Claude, ChatGPT, Cursor, VS Code and other AI apps use your mail through MCP.",
+    "labs": "Early features you can switch on for yourself. Turn one off any time to go back."
   },
   "rag": {
     "toggleLabel": "Semantic search",
