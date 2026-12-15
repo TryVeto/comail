@@ -1,0 +1,67 @@
+/* The layout lives on the app shell, not <html>. Keep the account's own
+   palette intact so switching layouts restores it without a settings write. */
+[data-layout="outlook"] {
+  --font-sans: "Segoe UI", system-ui, sans-serif;
+  --radius-control: 2px;
+  --radius-card: 2px;
+  --radius-sheet: 2px;
+  --elev-card: 0 0 transparent;
+  --checked-bg: var(--selected-bg);
+  --bg0: #f3f3f3;
+  --bg1: #fff;
+  --bg2: #ededed;
+  --bg3: #e1e1e1;
+  --bg4: #c8c8c8;
+  --ink: 32 31 30;
+  --text: #201f1e;
+  --text-muted: #505050;
+  --text-faint: #616161;
+  --accent: #0078d4;
+  --on-accent: #fff;
+  --info: #005a9e;
+  --hairline: #e1e1e1;
+  --hairline-strong: #c8c8c8;
+  --row-hover: #e5f1fb;
+  --selected-bg: #cce4f7;
+
+  color: var(--text);
+  font: 13px/1.4 var(--font-sans);
+}
+
+/* Carbon can be selected per account or inherited from the OS. */
+:root[data-theme="carbon"] [data-layout="outlook"] {
+  --bg0: #252525;
+  --bg1: #1f1f1f;
+  --bg2: #333;
+  --bg3: #404040;
+  --bg4: #505050;
+  --ink: 245 245 245;
+  --text: inherit;
+  --text-muted: inherit;
+  --text-faint: inherit;
+  --accent: #69baff;
+  --on-accent: #141414;
+  --info: #99d3ff;
+  --hairline: #404040;
+  --hairline-strong: #555;
+  --row-hover: #263e50;
+  --selected-bg: #154563;
+}
+
+/* Tailwind's @theme inline bakes the default font and radii into utilities. */
+[data-layout="outlook"] .font-sans {
+  font-family: var(--font-sans);
+}
+
+[data-layout="outlook"] :is(.rounded-control, .rounded-card, .rounded-sheet) {
+  border-radius: 2px;
+}
+
+/* Keep the reply target's border but remove the floating card treatment. */
+[data-layout="outlook"] article.shadow-card {
+  box-shadow: none;
+}
+
+[data-layout="outlook"] article.shadow-card > header {
+  padding-block: 10px;
+}

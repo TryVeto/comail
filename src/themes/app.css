@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./outlook-classic.css";
 
 /* ---------------------------------------------------------------------------
    Comail themes - "Snow" (light) & "Carbon" (dark)
