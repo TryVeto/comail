@@ -6,11 +6,15 @@ import { accountLabel } from "../../lib/format";
 import { syncNowAndRefresh, useManualSyncBusy } from "../../lib/syncNow";
 import { aggregateSyncStatuses } from "../../lib/syncStatus";
 import { useShortcutHint, withShortcut } from "../../keyboard/registry";
-import { useAccounts, useFolders, useSettings } from "../../queries/hooks";
-import { useUi } from "../../stores/ui";
+import { useAccounts, useFolders, useLabels, useSettings, useSplits } from "../../queries/hooks";
+import { SPLIT_IMPORTANT, SPLIT_OTHER, useUi, workspaceScreen } from "../../stores/ui";
+import { useBundles } from "../../lib/useBundles";
+import { useReadingPane } from "../../lib/layout";
+import { SplitTabs } from "../inbox/SplitTabs";
 import { IconButton } from "../ui/Button";
 import { SyncControl } from "./SyncControl";
 import { RagIndexingIndicator } from "./RagIndexing";
+import { UpdateAvailableButton } from "./UpdateAvailableButton";
 
 export function TopBar() {
   const { t } = useTranslation();
@@ -27,8 +31,19 @@ export function TopBar() {
   const hint = useShortcutHint();
   const { data: folders } = useFolders(accountFilter);
   const { data: settings } = useSettings();
-  // Avatar inbox UI: a quieter bar (search icon, no wordmark).
+  // Avatar inbox UI: a search icon in the bar.
   const avatarUi = settings?.inboxUi === "avatar";
+  // On the inbox list the split tabs are the bar's title, as one row.
+  const screen = useUi(workspaceScreen);
+  const { hideTabs, inBundle } = useBundles();
+  const splitId = useUi((s) => s.splitId);
+  const labelFilter = useUi((s) => s.labelFilter);
+  const { data: splits } = useSplits();
+  const { data: labels } = useLabels();
+  // Three panes keep the list, and so its tabs, beside an open email.
+  const panes = useReadingPane();
+  const inlineTabs = (screen === "inbox" || (panes && screen === "conversation" && !searchOpen))
+    && view === "inbox" && !hideTabs;
   const sync = aggregateSyncStatuses(syncStatuses, accountFilter);
   const { data: accounts } = useAccounts();
   const manualSyncBusy = useManualSyncBusy(accountFilter);
@@ -60,12 +75,18 @@ export function TopBar() {
         ? t("common:sidebar.calendar")
         : activeFolder
           ? folderLeafName(activeFolder)
-          : t(`common:view.${view}`);
+          : inBundle
+            ? (labelFilter != null
+                ? labels?.find((l) => l.id === labelFilter)?.name
+                : splitId === SPLIT_OTHER
+                  ? t("inbox:split.other")
+                  : splits?.find((sp) => sp.id === splitId)?.name) ?? t(`common:view.${view}`)
+            : t(`common:view.${view}`);
 
   return (
     <header
       data-tauri-drag-region
-      className="co-glass relative z-30 flex h-10 shrink-0 items-center gap-3 px-4 select-none"
+      className="relative z-30 flex h-12 shrink-0 items-center gap-2 bg-bg1 px-4 select-none"
     >
       <IconButton
         icon="menu"
@@ -74,12 +95,24 @@ export function TopBar() {
         className="-ml-1"
         onClick={toggleSidebar}
       />
-      {!avatarUi && (
-        <span className="co-wordmark text-sm font-semibold tracking-[0.14em] text-ink-faint uppercase">
-          Comail
-        </span>
+      {inlineTabs ? (
+        <SplitTabs inline />
+      ) : (
+        <>
+          {/* Tabs hidden behind bundles (#226): a bundle's tab stands alone,
+              with a way back. Esc goes back too. */}
+          {inBundle && !searchOpen && !calendarScreen && !subscriptionsScreen && (
+            <IconButton
+              icon="chevronLeft"
+              label={t("common:focus.backToImportant")}
+              title={`${t("common:focus.backToImportant")} (Esc)`}
+              className="-me-2"
+              onClick={() => useUi.getState().selectInboxTab({ splitId: SPLIT_IMPORTANT })}
+            />
+          )}
+          <span className="min-w-0 truncate px-2.5 text-base font-semibold text-ink">{title}</span>
+        </>
       )}
-      <span className="text-base font-medium text-ink-muted">{title}</span>
 
       {keySequence && (
         <span className="co-fade-in co-kbd" data-keep-shortcuts title={t("common:topbar.waitingForChord")}>
@@ -87,7 +120,7 @@ export function TopBar() {
         </span>
       )}
 
-      <div className="grow" />
+      <div className="min-w-4 grow" />
 
       {offline && (
         <span className="co-chip !border-transparent !bg-bg2 !text-ink-muted text-xs">
@@ -141,6 +174,8 @@ export function TopBar() {
           );
         }}
       />
+
+      <UpdateAvailableButton />
 
       <IconButton
         icon="settings"

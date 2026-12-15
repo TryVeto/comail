@@ -3,10 +3,10 @@
 // code keeps one import site. Visual language: hairline borders, bg1 surface,
 // elev-2 shadow, accent only for focus/selection.
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, buttonCls } from "../ui/Button";
-import { Icon } from "../ui/Icon";
+import { Icon, type IconName } from "../ui/Icon";
 import { Modal } from "../ui/Modal";
 import { useBetaUi } from "../../lib/betaUi";
 import { fx } from "./betaKit";
@@ -52,10 +52,13 @@ export function PanelShell({
 }) {
   const { t } = useTranslation();
   const beta = useBetaUi();
+  const titleId = useId();
   if (beta) {
     return (
       <Modal
         onClose={onClose}
+        labelledBy={titleId}
+        manageFocus
         width={width}
         top="6vh"
         sheet
@@ -63,7 +66,7 @@ export function PanelShell({
         style={sidebar ? { height: "min(820px, 86%)", maxWidth: "calc(100% - 32px)", maxHeight: "92%" } : undefined}
       >
         <header className={fx.shellHeader}>
-          <h2 className={fx.shellTitle}>{title}</h2>
+          <h2 id={titleId} className={fx.shellTitle}>{title}</h2>
           {search ? search : <span className={fx.shellHint}>{t("common:shortcutHelp.escToClose")}</span>}
         </header>
         {tabs && <div className={fx.shellTabs}>{tabs}</div>}
@@ -81,6 +84,8 @@ export function PanelShell({
   return (
     <Modal
       onClose={onClose}
+      labelledBy={titleId}
+      manageFocus
       width={width}
       top="6vh"
       sheet
@@ -90,7 +95,7 @@ export function PanelShell({
       style={sidebar ? { height: "min(820px, 86vh)" } : undefined}
     >
       <header className="co-hairline-b flex shrink-0 items-center justify-between gap-4 px-5 py-3">
-        <h2 className="shrink-0 text-md font-semibold text-ink">{title}</h2>
+        <h2 id={titleId} className="shrink-0 text-md font-semibold text-ink">{title}</h2>
         {search ? (
           search
         ) : (
@@ -149,19 +154,21 @@ export function PageHeader({
   description,
   badge,
   actions,
+  headingRef,
 }: {
   title: ReactNode;
   description?: ReactNode;
   /** e.g. <AiBadge /> on AI pages */
   badge?: ReactNode;
   actions?: ReactNode;
+  headingRef?: Ref<HTMLHeadingElement>;
 }) {
   const beta = useBetaUi();
   if (beta) {
     return (
       <div className={fx.pageHeader}>
         <div className="min-w-0">
-          <h2 className={fx.pageTitle}>
+          <h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined} className={fx.pageTitle}>
             {title}
             {badge}
           </h2>
@@ -174,7 +181,11 @@ export function PageHeader({
   return (
     <div className="mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
       <div className="min-w-0">
-        <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight text-ink">
+        <h2
+          ref={headingRef}
+          tabIndex={headingRef ? -1 : undefined}
+          className="flex items-center gap-2 text-lg font-semibold tracking-tight text-ink"
+        >
           {title}
           {badge}
         </h2>
@@ -233,7 +244,7 @@ export function SettingsGroup({
         <div className="mb-2 flex items-end justify-between gap-4">
           <div className="min-w-0">
             {title && (
-              <h3 className="flex items-center gap-2 text-xs font-semibold tracking-[0.12em] text-ink-faint uppercase">
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-ink">
                 {title}
                 {badge}
               </h3>
@@ -306,8 +317,11 @@ export function ConfirmButton({
   confirmLabel,
   onConfirm,
   size = "sm",
+  icon,
 }: {
   label: string;
+  /** Icon-only until armed (the label becomes its tooltip), e.g. "trash". */
+  icon?: IconName;
   /** fuller accessible name for the unarmed state (e.g. "Delete GitHub") */
   ariaLabel?: string;
   confirmLabel: string;
@@ -326,14 +340,19 @@ export function ConfirmButton({
   return (
     <Button
       size={size}
-      variant="danger"
-      aria-label={armed ? undefined : ariaLabel}
+      variant={icon && !armed ? "ghost" : "danger"}
+      icon={armed ? undefined : icon}
+      title={icon && !armed ? label : undefined}
+      data-armed={armed || undefined}
+      aria-label={armed ? undefined : ariaLabel ?? (icon ? label : undefined)}
       className={
         armed
           ? beta
             ? fx.dangerArmed
             : "border-danger bg-danger font-semibold text-on-accent hover:bg-danger"
-          : ""
+          : icon
+            ? "w-7 !px-0 hover:!text-danger"
+            : ""
       }
       onClick={() => {
         if (armed) {
@@ -344,7 +363,7 @@ export function ConfirmButton({
         }
       }}
     >
-      {armed ? confirmLabel : label}
+      {armed ? confirmLabel : icon ? null : label}
     </Button>
   );
 }

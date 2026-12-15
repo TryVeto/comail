@@ -12,6 +12,7 @@ import { emitMockEvent } from "./mockEvents";
 import { createMockAssistant } from "./mockAssistant";
 import { mockAvatar, mockBanner, mockDocHtml, mockImage, mockSheet, mockText } from "./mockMedia";
 import { seedCorpus } from "./mockCorpus";
+import mockNotice from "../../NOTIFICATION.md?raw";
 import type {
   DataLocationReport,
   DataTargetCheck,
@@ -1976,7 +1977,7 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   higherDarkContrast: false,
   language: "system",
   calendarWeekStart: "monday",
-  inboxUi: "outlook",
+  inboxUi: "avatar", // the seed ships sender photos; show them
   showSenderPhotos: true,
   showBundles: true,
   tabCounts: "unread",
@@ -3811,6 +3812,24 @@ export async function mockInvoke(
         ),
       );
 
+    case "create_archive_folder": {
+      const accountId = a.accountId as number;
+      const hasOne = folders.some(
+        (f) => f.accountId === accountId && (f.role === "archive" || f.role === "all"),
+      );
+      if (!hasOne) {
+        folders.push({
+          id: Math.max(...folders.map((f) => f.id)) + 1,
+          accountId,
+          imapName: "Archive",
+          displayName: "Archive",
+          delimiter: "/",
+          role: "archive",
+        });
+      }
+      return delay(undefined);
+    }
+
     case "perform_action":
       return delay(performAction(a.args as PerformActionArgs));
 
@@ -4027,6 +4046,19 @@ export async function mockInvoke(
       const i = splits.findIndex((x) => x.id === a.splitId);
       checkExpectedSplit(a.expected, splits[i]);
       if (i >= 0) splits.splice(i, 1);
+      return delay(undefined);
+    }
+
+    case "move_to_tab": {
+      const { threadIds, tab } = a as { threadIds: number[]; tab: string };
+      for (const id of threadIds) {
+        const t = threads.find((x) => x.id === id);
+        if (!t) continue;
+        t.routedTab = tab;
+        const label = tab.startsWith("label:") ? Number(tab.slice(6)) : null;
+        t.labels = t.labels.filter((l) => l === label || !isTabLabel(l));
+        if (label != null && !t.labels.includes(label)) t.labels = [...t.labels, label];
+      }
       return delay(undefined);
     }
 
@@ -4267,6 +4299,9 @@ export async function mockInvoke(
 
     case "open_logs_dir":
       return delay(undefined);
+
+    case "fetch_notice":
+      return delay(mockNotice, 300);
 
     case "data_location_status":
       return delay({ ...mockDataLocation });

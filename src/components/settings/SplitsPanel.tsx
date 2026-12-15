@@ -426,7 +426,7 @@ export function SplitInboxSection() {
                   setDragIndex(null);
                   setOverIndex(null);
                 }}
-                className={`flex items-center gap-2.5 transition-colors ${
+                className={`group flex items-center gap-2.5 transition-colors ${
                   dragIndex === i
                     ? "opacity-40"
                     : overIndex === i && dragIndex !== null
@@ -464,11 +464,11 @@ export function SplitInboxSection() {
                     position: i + 1,
                     total: items.length,
                   })}
-                  className="flex size-7 shrink-0 cursor-grab items-center justify-center rounded-control bg-bg2 text-sm font-semibold text-ink-muted select-none active:cursor-grabbing"
+                  className="flex h-7 w-5 shrink-0 cursor-grab items-center justify-center text-xs text-ink-faint tabular-nums select-none hover:text-ink-muted active:cursor-grabbing"
                 >
                   {i + 1}
                 </button>
-                <div className="flex shrink-0 flex-col">
+                <div className={`flex shrink-0 flex-col ${REVEAL}`}>
                   <OrderButton
                     dir="up"
                     disabled={i === 0}
@@ -480,14 +480,22 @@ export function SplitInboxSection() {
                     onClick={() => void reorderTo(i, i + 1)}
                   />
                 </div>
-                {it.kind === "label" && (
-                  <span
-                    className="size-2 shrink-0 rounded-full"
-                    style={{ background: it.label.color }}
+                {it.kind === "label" ? (
+                  <span className="flex size-4 shrink-0 items-center justify-center">
+                    <span className="size-2 rounded-full" style={{ background: it.label.color }} />
+                  </span>
+                ) : it.rule.target == null ? (
+                  // The tab's colour: a dot like the categories', click to pick.
+                  <TabColorDot
+                    color={it.rule.color ?? null}
+                    label={t("settings:splits.tabColor", { name: it.name })}
+                    onSave={(color) => void setTabColor(it.id, color)}
                   />
+                ) : (
+                  <span className="size-4 shrink-0" />
                 )}
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-base text-ink">
+                  <span className="block truncate text-sm text-ink">
                     {it.name}
                   </span>
                   {it.kind === "split" && (
@@ -522,60 +530,50 @@ export function SplitInboxSection() {
                 )}
                 {it.kind === "label" ? (
                   <>
-                    <span className="rounded bg-bg2 px-1.5 py-px text-2xs font-semibold tracking-wide text-ink-faint uppercase">
+                    <span className="min-w-9 shrink-0 text-end text-xs whitespace-nowrap text-ink-faint">
                       {t("settings:splits.autoBadge")}
                     </span>
-                    <ConfirmButton
-                      label={t("settings:splits.delete")}
-                      ariaLabel={t("settings:splits.deleteNamed", { name: it.name })}
-                      confirmLabel={t("settings:splits.reallyDelete")}
-                      onConfirm={() => void deleteLabel(it.id)}
-                    />
+                    <span className={`flex shrink-0 items-center ${REVEAL}`}>
+                      <ConfirmButton
+                        icon="trash"
+                        label={t("settings:splits.delete")}
+                        ariaLabel={t("settings:splits.deleteNamed", { name: it.name })}
+                        confirmLabel={t("settings:splits.reallyDelete")}
+                        onConfirm={() => void deleteLabel(it.id)}
+                      />
+                    </span>
                   </>
                 ) : (
-                  <>
-                    {it.rule.target == null && (
-                      <div className="flex shrink-0 items-center gap-1">
-                        <input
-                          type="color"
-                          className="size-7 cursor-pointer rounded-control bg-bg2"
-                          aria-label={t("settings:splits.tabColor", { name: it.name })}
-                          title={t("settings:splits.tabColor", { name: it.name })}
-                          key={it.rule.color ?? ""}
-                          defaultValue={it.rule.color ?? "#7c5cff"}
-                          onBlur={(event) => {
-                            const color = event.currentTarget.value;
-                            if (color !== event.currentTarget.defaultValue) void setTabColor(it.id, color);
-                          }}
-                        />
-                        {it.rule.color && (
-                          <Button
-                            size="sm"
-                            aria-label={t("settings:splits.resetTabColor", { name: it.name })}
-                            onClick={() => void setTabColor(it.id, null)}
-                          >
-                            {t("common:reset", { defaultValue: "Reset" })}
-                          </Button>
-                        )}
-                      </div>
+                  <span className={`flex shrink-0 items-center gap-0.5 ${REVEAL}`}>
+                    {it.rule.target == null && it.rule.color && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={t("settings:splits.resetTabColor", { name: it.name })}
+                        onClick={() => void setTabColor(it.id, null)}
+                      >
+                        {t("common:reset", { defaultValue: "Reset" })}
+                      </Button>
                     )}
                     <Button
                       size="sm"
+                      variant="ghost"
                       icon="edit"
+                      className="w-7 !px-0"
+                      title={t("settings:splits.edit")}
                       aria-label={t("settings:splits.editNamed", { name: it.name })}
                       onClick={() =>
                         setEditing({ kind: "edit", rule: it.rule })
                       }
-                    >
-                      {t("settings:splits.edit")}
-                    </Button>
+                    />
                     <ConfirmButton
+                      icon="trash"
                       label={t("settings:splits.delete")}
                       ariaLabel={t("settings:splits.deleteNamed", { name: it.name })}
                       confirmLabel={t("settings:splits.reallyDelete")}
                       onConfirm={() => void deleteSplit(it.id)}
                     />
-                  </>
+                  </span>
                 )}
               </div>
             ))}
@@ -599,7 +597,76 @@ export function SplitInboxSection() {
   );
 }
 
-/** A fixed, non-reorderable bucket (Important / Other) inside the tab list. */
+/** Row controls that stay out of the way until the row is hovered or one of
+ *  them has keyboard focus. */
+const REVEAL =
+  "opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 has-[[data-armed]]:opacity-100";
+
+/** A split tab's colour dot over a native colour input. The dot follows the
+ *  picker live; the colour is saved when the picker commits (its native
+ *  `change`), on blur, and on unmount (closing Settings with the picker open),
+ *  never on every drag tick. */
+function TabColorDot({
+  color,
+  label,
+  onSave,
+}: {
+  color: string | null;
+  label: string;
+  onSave: (color: string) => void;
+}) {
+  const [live, setLive] = useState(color);
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Picked but not saved yet.
+  const dirty = useRef(false);
+  const save = useRef(onSave);
+  save.current = onSave;
+  // A saved (or reset) colour from the server replaces the local one.
+  useEffect(() => {
+    setLive(color);
+    dirty.current = false;
+  }, [color]);
+
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    const commit = () => {
+      if (!dirty.current) return;
+      dirty.current = false;
+      save.current(input.value);
+    };
+    // React's onChange is the native `input` event; `change` fires once the
+    // pick is final.
+    input.addEventListener("change", commit);
+    input.addEventListener("blur", commit);
+    return () => {
+      input.removeEventListener("change", commit);
+      input.removeEventListener("blur", commit);
+      commit();
+    };
+  }, []);
+
+  return (
+    <label
+      className="relative flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-bg2 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent"
+      title={label}
+    >
+      <span className="size-2 rounded-full" style={{ background: live ?? "var(--accent)" }} />
+      <input
+        ref={inputRef}
+        type="color"
+        className="absolute inset-0 size-full cursor-pointer opacity-0"
+        aria-label={label}
+        value={live ?? "#7c5cff"}
+        onChange={(event) => {
+          dirty.current = true;
+          setLive(event.currentTarget.value);
+        }}
+      />
+    </label>
+  );
+}
+
 /** "Hide when empty" for one inbox tab (#211): the tab leaves the bar while
  *  it holds no mail and comes back with the next email. */
 function HideWhenEmpty({ tabKey }: { tabKey: string }) {
@@ -607,7 +674,10 @@ function HideWhenEmpty({ tabKey }: { tabKey: string }) {
   const { data: settings } = useSettings();
   const on = settings?.hideEmptyTabs?.includes(tabKey) ?? false;
   return (
-    <span className="shrink-0 text-xs" title={t("settings:splits.hideWhenEmptyHint")}>
+    <span
+      className={`shrink-0 text-xs text-ink-muted ${on ? "" : REVEAL}`}
+      title={t("settings:splits.hideWhenEmptyHint")}
+    >
       <Checkbox
         checked={on}
         label={t("settings:splits.hideWhenEmpty")}
@@ -622,6 +692,7 @@ function HideWhenEmpty({ tabKey }: { tabKey: string }) {
   );
 }
 
+/** A fixed, non-reorderable bucket (Important / Other) inside the tab list. */
 function BuiltinRow({
   name,
   desc,
@@ -634,13 +705,12 @@ function BuiltinRow({
   children?: ReactNode;
 }) {
   return (
-    <div className="flex items-center gap-2.5 bg-bg2/60">
-      <span className="text-base text-ink-muted">{name}</span>
-      <span className="text-xs text-ink-faint">{desc}</span>
+    <div className="group flex items-center gap-2.5">
+      <span className="w-5 shrink-0" />
+      <span className="text-sm text-ink">{name}</span>
+      <span className="truncate text-xs text-ink-faint">{desc}</span>
       {children && <span className="ms-auto">{children}</span>}
-      <span className={`${children ? "" : "ms-auto "}rounded bg-bg3 px-1.5 py-px text-2xs font-semibold tracking-wide text-ink-faint uppercase`}>
-        {badge}
-      </span>
+      <span className={`${children ? "" : "ms-auto "}shrink-0 text-xs text-ink-faint`}>{badge}</span>
     </div>
   );
 }
@@ -665,7 +735,7 @@ function OrderButton({
       }
       disabled={disabled}
       onClick={onClick}
-      className="flex h-5 w-7 items-center justify-center rounded text-ink-faint hover:bg-bg2 hover:text-ink disabled:opacity-30 disabled:hover:bg-transparent"
+      className="flex h-3.5 w-6 items-center justify-center rounded text-ink-faint hover:bg-bg2 hover:text-ink disabled:opacity-30 disabled:hover:bg-transparent"
     >
       <Icon name={dir === "up" ? "chevronUp" : "chevronDown"} size={12} />
     </button>

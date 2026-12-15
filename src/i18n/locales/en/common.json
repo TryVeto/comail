@@ -14,6 +14,12 @@
     "failed": "Permanent deletion could not complete: {{detail}}",
     "retrying": "Permanent deletion is being retried: {{detail}}. The messages stay hidden until the server confirms."
   },
+  "archiveFolder": {
+    "title": "Create an Archive folder?",
+    "body_one": "{{accounts}} has no Archive folder. Comail can create one called “Archive” on the mail server and archive there. It will also show up in your other mail apps.",
+    "body_other": "{{accounts}} have no Archive folder. Comail can create one called “Archive” on each mail server and archive there. They will also show up in your other mail apps.",
+    "create": "Create and archive"
+  },
   "dateGroup": {
     "today": "Today",
     "yesterday": "Yesterday",
@@ -341,8 +347,7 @@
     "hasAttachments": "Has attachments",
     "attachment": "Attachment",
     "starred": "Starred",
-    "select": "Select",
-    "deselect": "Deselect"
+    "selectSubject": "Select {{subject}}"
   },
   "contextMenu": {
     "open": "Open",
@@ -421,7 +426,8 @@
     "understanding": "Understanding…",
     "intentTo": "To {{to}}",
     "intentSearch": "Search for {{query}}",
-    "intentUnclear": "Not sure what to do. Press Enter to try anyway, or rephrase."
+    "intentUnclear": "Not sure what to do. Press Enter to try anyway, or rephrase.",
+    "backToImportant": "Back to Important"
   },
   "ragIndexing": {
     "label": "Indexing {{pct}}%",
@@ -621,5 +627,8 @@
     "cc": "Cc",
     "date": "Date",
     "attachments": "Attachments"
+  },
+  "notice": {
+    "learnMore": "Learn more"
   }
 }

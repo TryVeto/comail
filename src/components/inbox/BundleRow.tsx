@@ -6,6 +6,7 @@ import { formatTabCount } from "../../queries/hooks";
 import type { Bundle } from "../../lib/listItems";
 import { Icon } from "../ui/Icon";
 import { Avatar } from "./Avatar";
+import { bundleRowTargets } from "../../keyboard/hoverTarget";
 
 const MAX_SENDERS = 5;
 
@@ -57,6 +58,7 @@ function BundleRowImpl({
     <button
       type="button"
       aria-expanded={inline ? expanded : undefined}
+      data-bundle-threads={bundleRowTargets(bundle)}
       className="co-row flex h-full w-full cursor-default text-start items-center gap-3 pr-5 pl-4"
       onClick={() => onOpen(bundle)}
     >
@@ -93,9 +95,13 @@ function BundleRowImpl({
           ))}
         </span>
       ) : (
-        <span className="flex min-w-0 flex-1 items-center gap-4 overflow-hidden">
+        // One line that drops whole senders, never half of one, in a narrow
+        // list (three panes): the empty first item lets even the first wrap
+        // out of sight.
+        <span className="flex h-6 min-w-0 flex-1 flex-wrap items-center gap-x-4 overflow-hidden">
+          <span aria-hidden className="-me-4 h-6 w-0" />
           {bundleSenders(bundle.threads, selfEmails).map((s) => (
-            <span key={s.address.email} className="flex shrink-0 items-center gap-1.5 text-base text-ink">
+            <span key={s.address.email} className="flex h-6 shrink-0 items-center gap-1.5 text-base text-ink">
               <span className={`size-1.5 rounded-full ${s.unread ? "bg-info" : "bg-transparent"}`} />
               <Avatar address={s.address} size={16} photo={photos} />
               <span className={`max-w-[160px] truncate ${s.unread ? "font-medium" : "text-ink-muted"}`}>

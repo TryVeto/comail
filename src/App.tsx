@@ -13,7 +13,9 @@ import { AttachmentPreviewModal } from "./components/thread/AttachmentPreviewMod
 import { ConversationScreen } from "./components/thread/ConversationScreen";
 import { FpsMeter } from "./components/common/FpsMeter";
 import { InboxScreen } from "./components/inbox/InboxScreen";
+import { SidePane } from "./components/inbox/ContactPane";
 import { MovePopover } from "./components/common/MovePopover";
+import { ArchiveFolderDialog } from "./components/common/ArchiveFolderDialog";
 import { PermanentDeleteDialog } from "./components/common/PermanentDeleteDialog";
 import { LabelPopover } from "./components/common/LabelPopover";
 import { ThreadContextMenu } from "./components/inbox/ThreadContextMenu";
@@ -23,6 +25,9 @@ import { SearchScreen } from "./components/search/SearchScreen";
 import { SubscriptionsScreen } from "./components/subscriptions/SubscriptionsScreen";
 import { useSidebarDocked } from "./lib/sidebar";
 import { useBetaUi } from "./lib/betaUi";
+import { checkNotice } from "./lib/notice";
+import { useReadingPane } from "./lib/layout";
+import { ReadingPane } from "./components/inbox/ReadingPane";
 import { FocusShell } from "./components/focus/FocusShell";
 import { installHoverTarget } from "./keyboard/hoverTarget";
 import { BetaInvite } from "./components/common/BetaInvite";
@@ -38,6 +43,7 @@ import { SplitPopover } from "./components/common/SplitPopover";
 import { Toasts } from "./components/common/Toasts";
 import { ErrorBoundary } from "./components/common/ErrorBoundary";
 import { TopBar } from "./components/common/TopBar";
+import { UpdateAvailableButton } from "./components/common/UpdateAvailableButton";
 import i18n, { setLanguage } from "./i18n";
 import { ALL_COMMANDS } from "./keyboard/commands";
 import {
@@ -50,7 +56,8 @@ import {
 import { call } from "./ipc/commands";
 import { errorMessage } from "./ipc/errors";
 import { refreshAvailableUpdate, useAvailableUpdate } from "./lib/availableUpdate";
-import { useInstallUpdate } from "./lib/useInstallUpdate";
+import { useAutoDownloadUpdates } from "./lib/autoDownloadUpdates";
+import { discardStaleDownload, downloadAvailableUpdateAutomatically } from "./lib/useInstallUpdate";
 import { applyAccent, DEFAULT_ACCENT } from "./lib/accent";
 import { applyFont } from "./lib/font";
 import { setDateFormat } from "./lib/dateLocale";
@@ -85,6 +92,7 @@ export default function App() {
   const openThreadId = useUi((s) => s.openThreadId);
   const composer = useUi((s) => s.composer);
   const screen = useUi(workspaceScreen);
+  const settingsOpen = useUi((s) => s.panel === "settings");
   const inboxEmpty = useInboxEmpty();
   const accountId = useUi((s) => s.accountFilter);
   const labelId = useUi((s) => s.labelFilter);
@@ -135,12 +143,19 @@ export default function App() {
   const [oldestFirst, setOldestFirst] = useState(false);
   const searchOpen = useUi((s) => s.searchOpen);
   const mail = outlook && !searchOpen && (screen === "inbox" || screen === "conversation");
+  // Three panes (Settings > Appearance > Layout): the list stays beside the
+  // open email, and search results take the list's place.
+  const readingPane = useReadingPane();
+  const panes = readingPane && !outlook
+    && (screen === "inbox" || screen === "conversation" || screen === "search");
 
-  return (
-    <div data-layout={outlook ? "outlook" : undefined} className="relative isolate flex h-full flex-col bg-bg0 text-ink">
-      <ThreadOrderSync oldestFirst={outlook && oldestFirst} />
+  const mailWorkspace = (
+    <>
       {screen === "inbox" && inboxEmpty && !beta && !outlook && <AppBackdrop />}
-      {outlook ? <OutlookRibbon /> : screen !== "onboarding" && !beta && <TopBar />}
+      {outlook && <OutlookRibbon />}
+      {/* Classic: the top bar heads the main column (below); while accounts
+          load it spans the window. */}
+      {accountsLoading && !PREVIEW_ONBOARDING && screen !== "onboarding" && !beta && !outlook && <TopBar />}
 
       {accountsLoading && !PREVIEW_ONBOARDING ? (
         <div className="flex flex-1 items-center justify-center">
@@ -162,7 +177,14 @@ export default function App() {
               </ErrorBoundary>
             </section>
           )}
-          <div className="flex min-w-0 flex-1 overflow-hidden">
+          {/* Main column: top bar over the list. The open conversation draws
+              its own header row instead. */}
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          {outlook ? null : screen !== "conversation" || panes ? <TopBar /> : <UpdateAvailableButton reader />}
+          <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+          {panes ? (
+            <ReadingPane />
+          ) : (
           <ErrorBoundary resetKey={`${screen}:${openThreadId ?? ""}`}>
             {screen === "compose" ? (
               <Composer
@@ -181,15 +203,34 @@ export default function App() {
               <InboxScreen />
             )}
           </ErrorBoundary>
-          <CalendarDrawer />
+          )}
           </div>
+          </div>
+          {/* Who the thread is with: full height beside the list, search
+              results and the open conversation, on wide windows. */}
+          {!panes && !outlook && (screen === "conversation" || screen === "search" || (screen === "inbox" && !inboxEmpty)) && (
+            <SidePane className="hidden w-[340px] shrink-0 border-l border-hairline bg-bg1 xl:flex" />
+          )}
+          <CalendarDrawer />
         </div>
       )}
       {outlook && <OutlookStatus />}
+    </>
+  );
+
+  return (
+    <div data-layout={outlook ? "outlook" : undefined} className="relative isolate flex h-full flex-col bg-bg0 text-ink">
+      <ThreadOrderSync oldestFirst={outlook && oldestFirst} />
+      {/* Keep the mail workspace mounted so returning preserves drafts, selection and scroll. */}
+      <div className={settingsOpen ? "hidden" : "contents"} inert={settingsOpen}>
+        {mailWorkspace}
+      </div>
+      <SettingsPanel />
       {!beta && <CommandPalette />}
       <SnoozePopover />
       <MovePopover />
       <PermanentDeleteDialog />
+      <ArchiveFolderDialog />
       <LabelPopover />
       <ThreadContextMenu />
       <SplitPopover />
@@ -197,7 +238,6 @@ export default function App() {
       {screen !== "onboarding" && <EventDetailPopover />}
       <AttachmentPreviewModal />
       <ShortcutHelp />
-      <SettingsPanel />
       <SnippetsPanel />
       <SplitsPanel />
       <LabelsPanel />
@@ -214,12 +254,9 @@ export default function App() {
 const UPDATE_CHECK_INTERVAL = 60 * 60 * 1000;
 
 function useAppUpdateChecks() {
-  const { t } = useTranslation();
   const version = useAvailableUpdate();
-  const pushToast = useUi((s) => s.pushToast);
-  const install = useInstallUpdate();
+  const autoDownload = useAutoDownloadUpdates();
   const lastCheck = useRef<number | null>(null);
-  const notified = useRef<string | null>(null);
 
   useEffect(() => {
     const check = () => {
@@ -228,6 +265,7 @@ function useAppUpdateChecks() {
       if (lastCheck.current != null && now - lastCheck.current < UPDATE_CHECK_INTERVAL) return;
       lastCheck.current = now;
       void refreshAvailableUpdate().catch(() => {});
+      void checkNotice();
     };
     check();
     const timer = window.setInterval(check, UPDATE_CHECK_INTERVAL);
@@ -243,17 +281,12 @@ function useAppUpdateChecks() {
   }, []);
 
   useEffect(() => {
-    if (!version || version === notified.current) return;
-    notified.current = version;
-    if (useUi.getState().panel === "settings") return;
-    pushToast({
-      kind: "info",
-      message: t("settings:about.updateAvailable", { version }),
-      actionLabel: t("settings:about.restartInstall"),
-      onAction: install,
-      durationMs: 30000,
-    });
-  }, [version, t, pushToast, install]);
+    void (async () => {
+      // A newer release than the one already downloaded replaces it.
+      await discardStaleDownload(version);
+      if (version && autoDownload) await downloadAvailableUpdateAutomatically();
+    })();
+  }, [version, autoDownload]);
 }
 
 let dataNoticeShown = false;

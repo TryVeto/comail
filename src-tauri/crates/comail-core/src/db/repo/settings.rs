@@ -60,7 +60,7 @@ mod tests {
         assert!(d.auto_labels_enabled);
         assert!(!d.show_gmail_label_tabs);
         assert_eq!(d.calendar_week_start, "monday");
-        assert_eq!(d.inbox_ui, "outlook");
+        assert_eq!(d.inbox_ui, "classic");
         assert!(d.show_sender_photos);
         assert!(d.show_message_previews);
         assert_eq!(d.accent_color, "violet");
@@ -236,7 +236,7 @@ mod tests {
         assert!(!s.higher_dark_contrast);
         assert!(s.load_remote_images);
         assert_eq!(s.calendar_week_start, "monday");
-        assert_eq!(s.inbox_ui, "outlook");
+        assert_eq!(s.inbox_ui, "classic");
         assert!(s.show_sender_photos);
         assert!(s.show_message_previews);
         // serde defaults for everything added since

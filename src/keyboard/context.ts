@@ -28,7 +28,8 @@ import { queryClient } from "../queries/client";
 import { updateSettings } from "../queries/settings";
 import type { ThreadDetail } from "../ipc/types";
 import { activeMailView, SPLIT_IMPORTANT, useUi, workspaceScreen } from "../stores/ui";
-import { hoveredThreadId, markPointerStale } from "./hoverTarget";
+import { hoverTarget, markPointerStale } from "./hoverTarget";
+import { isReadingPane } from "../lib/layout";
 import { escapeWasConsumed, withUndoHint } from "./registry";
 
 /** Maps an action kind to its i18n key for the undo-toast label. */
@@ -92,15 +93,31 @@ export interface CommandCtx {
 }
 
 function currentTargets(ui: ReturnType<typeof useUi.getState>): number[] {
-  if (ui.selection.length > 0 && ui.openThreadId == null) return ui.selection;
+  // Three panes keep the list beside an open email, so checked rows there
+  // win over the email being read.
+  if (ui.selection.length > 0 && (ui.openThreadId == null || isReadingPane())) return ui.selection;
   if (ui.openThreadId != null) return [ui.openThreadId];
   // The mouse resting on a list row makes that row the target (#143), until
-  // the keyboard moves the cursor.
+  // the keyboard moves the cursor. Over a bundle row, the bundle's emails are
+  // (#239), or nothing: never the cursor, which is a different email.
   const hovered =
-    queryClient.getQueryData<Settings>(["settings"])?.hoverActions === false ? null : hoveredThreadId();
-  if (hovered != null && ui.visibleThreadIds.includes(hovered)) return [hovered];
+    queryClient.getQueryData<Settings>(["settings"])?.hoverActions === false ? null : hoverTarget();
+  if (hovered?.bundle) return hovered.ids;
+  if (hovered != null && ui.visibleThreadIds.includes(hovered.ids[0])) return hovered.ids;
   if (ui.selectedThreadId != null) return [ui.selectedThreadId];
   return [];
+}
+
+/** Another inbox tab, while other tabs show as bundles on Important. */
+function emptiedBundleTab(ui: ReturnType<typeof useUi.getState>): boolean {
+  const settings = queryClient.getQueryData<Settings>(["settings"]);
+  return (
+    settings?.inboxUi === "avatar" &&
+    settings.showBundles !== false &&
+    ui.view === "inbox" &&
+    ui.folderFilter == null &&
+    (ui.labelFilter != null || (ui.splitId != null && ui.splitId !== SPLIT_IMPORTANT))
+  );
 }
 
 /** After removing `removed` from view, advance the conversation / cursor. */
@@ -114,9 +131,10 @@ export function advanceAfter(removed: number[]) {
   const anchor = ui.openThreadId ?? ui.selectedThreadId;
   const anchorIdx = anchor != null ? order.indexOf(anchor) : ui.selectedIndex;
 
-  // Acting on another row (the one under the mouse) leaves the cursor where
-  // it is; only its index shifts with the rows that left.
-  if (ui.openThreadId == null && anchor != null && anchorIdx >= 0 && !removedSet.has(anchor)) {
+  // Acting on another row (the one under the mouse, or a row of the list
+  // beside an open email) leaves the cursor, and the open email, where they
+  // are; only the index shifts with the rows that left.
+  if (anchor != null && anchorIdx >= 0 && !removedSet.has(anchor)) {
     const kept = order.filter((id) => !removedSet.has(id)).indexOf(anchor);
     ui.set({ selectedIndex: Math.max(0, kept) });
     return;
@@ -141,6 +159,18 @@ export function advanceAfter(removed: number[]) {
   const remaining = order.filter((id) => !removedSet.has(id));
   const nextIdx = next != null ? Math.max(0, remaining.indexOf(next)) : 0;
 
+  // An email opened from outside the list (a bundle's only email, #234; a
+  // search hit) has no place in it to advance from: back to the list.
+  if (ui.openThreadId != null && anchor === ui.openThreadId && anchorIdx < 0) {
+    ui.set({ openThreadId: null, focusedMessageId: null });
+    return;
+  }
+  // The last email of a tab shown as a bundle went: back to Important (#234).
+  if (remaining.length === 0 && emptiedBundleTab(ui)) {
+    ui.selectInboxTab({ splitId: SPLIT_IMPORTANT });
+    return;
+  }
+
   if (ui.openThreadId != null) {
     // auto-advance: show the next conversation, or fall back to the list
     ui.set({
@@ -160,7 +190,7 @@ export function leaveThreads(removed: number[]) {
   const ui = useUi.getState();
   const autoAdvance =
     queryClient.getQueryData<Settings>(["settings"])?.autoAdvance !== false;
-  if (!autoAdvance && ui.openThreadId != null) {
+  if (!autoAdvance && ui.openThreadId != null && removed.includes(ui.openThreadId)) {
     // setting off: return to the list instead of opening the next thread
     ui.openThread(null);
   }
@@ -235,7 +265,8 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
   const ui = useUi.getState();
   const screen = workspaceScreen(ui);
   const panelOpen =
-    ui.panel != null || ui.addAccountOpen || ui.attachmentPreview != null || ui.permanentDeleteTarget != null;
+    ui.panel != null || ui.addAccountOpen || ui.attachmentPreview != null || ui.permanentDeleteTarget != null ||
+    ui.archiveFolderPrompt != null;
   const mailCovered =
     panelOpen || ui.helpOpen || ui.eventCreate != null || ui.eventDetail != null ||
     ui.calendarDayList != null || ui.availabilityOpen || ui.snoozeTarget != null ||
@@ -473,10 +504,15 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
     if (state.snoozeTarget) return state.set({ snoozeTarget: null });
     if (state.moveTarget) return state.set({ moveTarget: null });
     if (state.permanentDeleteTarget) return state.set({ permanentDeleteTarget: null });
+    if (state.archiveFolderPrompt) return state.set({ archiveFolderPrompt: null });
     if (state.labelTarget) return state.set({ labelTarget: null });
     if (state.helpOpen) return state.set({ helpOpen: false });
-    if (state.eventCreate) return state.set({ eventCreate: null });
+    if (state.eventCreate) {
+      if (state.eventCreateCloseRequest) return state.eventCreateCloseRequest();
+      return state.set({ eventCreate: null });
+    }
     if (state.availabilityOpen) return state.set({ availabilityOpen: false });
+    if (state.panel === "settings") return state.set({ panel: null });
     if (state.calendarDrawer)
       return state.set({ calendarDrawer: null, calendarFocusDay: null });
     if (state.calendarScreen)

@@ -74,10 +74,13 @@ export type SettingsTab =
   | "accounts"
   | "sync"
   | "storage"
+  | "labs"
   | "about";
 
 export interface ToastItem {
   id: number;
+  /** Optional bold first line; `message` then reads as the explanation. */
+  title?: string;
   message: string;
   kind: "info" | "error";
   /** label for the inline action button, e.g. "Undo" */
@@ -94,6 +97,8 @@ export interface ToastItem {
   countdown?: boolean;
   /** 0..1 determinate progress; null = indeterminate; undefined = hidden. */
   progress?: number | null;
+  /** How many times the same plain toast arrived while it was showing (2+ shows "×N"). */
+  repeat?: number;
 }
 
 export interface ComposerState {
@@ -213,6 +218,9 @@ interface UiState {
   /** thread ids the move-to-folder popover targets; null = closed */
   moveTarget: number[] | null;
   permanentDeleteTarget: number[] | null;
+  /** Archiving failed because these threads' accounts have no Archive folder:
+   *  the threads to archive once the user agrees to create one; null = closed */
+  archiveFolderPrompt: { threadIds: number[]; accountIds: number[] } | null;
   /** thread ids the label popover targets; null = closed */
   labelTarget: number[] | null;
   /** right-click context menu on a thread row; null = closed */
@@ -267,6 +275,7 @@ interface UiState {
       calendarId?: number | null;
     };
   } | null;
+  eventCreateCloseRequest: (() => void) | null;
   /** event-detail popover, anchored near the clicked rect when given */
   eventDetail: {
     event: CalendarEvent;
@@ -454,6 +463,7 @@ export const useUi = create<UiState>((set, get) => ({
   snoozeTarget: null,
   moveTarget: null,
   permanentDeleteTarget: null,
+  archiveFolderPrompt: null,
   labelTarget: null,
   contextMenu: null,
   ruleSeed: null,
@@ -468,6 +478,7 @@ export const useUi = create<UiState>((set, get) => ({
   calendarDayList: null,
   calendarFocusDay: null,
   eventCreate: null,
+  eventCreateCloseRequest: null,
   eventDetail: null,
   availabilityOpen: false,
   attachmentPreview: null,
@@ -572,8 +583,13 @@ export const useUi = create<UiState>((set, get) => ({
       selectedThreadId: null,
     }),
 
+  // A new tab is a new list: an email open from the old one closes, as on
+  // any other mailbox change (three panes would show it beside a list it
+  // isn't in, and J would then skip the new list's first row).
   selectInboxTab: (tab) =>
-    set({
+    get().set({
+      openThreadId: null,
+      focusedMessageId: null,
       splitId: tab.splitId ?? null,
       labelFilter: tab.labelId ?? null,
       folderFilter: tab.folderId ?? null,
@@ -724,6 +740,25 @@ export const useUi = create<UiState>((set, get) => ({
     // Errors linger longer than confirmations: they carry more to read and the
     // user may need a beat to react. Explicit durationMs (e.g. undo-send) wins.
     const lifetime = durationMs ?? (t.kind === "error" ? 8000 : 5000);
+    // The same plain message again (several actions failing for one reason)
+    // folds into the toast already showing instead of stacking copies.
+    const plain = (x: Omit<ToastItem, "id" | "expiresAt">) =>
+      !x.actionLabel && !x.secondaryLabel && !x.countdown && x.progress === undefined;
+    const twin = plain(t)
+      ? get().toasts.find((x) => plain(x) && x.kind === t.kind && x.title === t.title && x.message === t.message)
+      : undefined;
+    if (twin) {
+      clearTimeout(toastTimers.get(twin.id));
+      set({
+        toasts: get().toasts.map((x) =>
+          x.id === twin.id
+            ? { ...x, repeat: (x.repeat ?? 1) + 1, durationMs: lifetime, expiresAt: Date.now() + lifetime }
+            : x,
+        ),
+      });
+      toastTimers.set(twin.id, setTimeout(() => get().dismissToast(twin.id), lifetime));
+      return twin.id;
+    }
     const id = toastSeq++;
     const toast: ToastItem = { ...t, id, durationMs: lifetime, expiresAt: Date.now() + lifetime };
     set({ toasts: [...get().toasts.slice(-3), toast] });

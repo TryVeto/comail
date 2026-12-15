@@ -203,6 +203,19 @@ pub async fn list_folders(
     state.core.list_folders(account_id).await.map_err(err)
 }
 
+#[tauri::command]
+pub async fn create_archive_folder(
+    state: State<'_, AppState>,
+    account_id: i64,
+    language: String,
+) -> CmdResult<()> {
+    state
+        .core
+        .create_archive_folder(account_id, language)
+        .await
+        .map_err(err)
+}
+
 // ---------- actions ----------
 
 #[tauri::command]
@@ -346,6 +359,14 @@ async fn blocking<T: Send + 'static>(
     tokio::task::spawn_blocking(f)
         .await
         .map_err(|e| err(comail_core::error::CoreError::Other(e.to_string())))?
+        .map_err(err)
+}
+
+/// The project's current notice (NOTIFICATION.md), or None when there is none.
+#[tauri::command]
+pub async fn fetch_notice() -> CmdResult<Option<String>> {
+    comail_core::notice::fetch_notice_markdown()
+        .await
         .map_err(err)
 }
 
@@ -1367,6 +1388,16 @@ pub async fn find_matching_split(
     thread_id: i64,
 ) -> CmdResult<Option<SplitRule>> {
     state.core.find_matching_split(thread_id).await.map_err(err)
+}
+
+/// Move threads into an inbox tab by hand (#227).
+#[tauri::command]
+pub async fn move_to_tab(
+    state: State<'_, AppState>,
+    thread_ids: Vec<i64>,
+    tab: String,
+) -> CmdResult<()> {
+    state.core.move_to_tab(thread_ids, tab).await.map_err(err)
 }
 
 /// Why a thread is in its tab, with a trace of each split rule tried.

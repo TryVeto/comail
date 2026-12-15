@@ -14,7 +14,7 @@ import {
   relativeTime,
 } from "../../lib/format";
 import { buildListItems, bundledThreadIds, inlineThreadOrder, type Bundle } from "../../lib/listItems";
-import { useBundles } from "../../lib/useBundles";
+import { useBundles, useLeaveEmptiedTab } from "../../lib/useBundles";
 import { indexAtOffset, useRowSweep } from "../../lib/useRowSweep";
 import {
   flattenThreads,
@@ -32,7 +32,10 @@ import { SPLIT_IMPORTANT, SPLIT_OTHER, useUi } from "../../stores/ui";
 import { Avatar } from "../kit/avatar/avatar";
 import { Skeleton } from "../kit/skeleton/skeleton";
 import { bundleSenders } from "../inbox/BundleRow";
+import { bundleRowTargets } from "../../keyboard/hoverTarget";
 import { AsideTray } from "../common/AsideTray";
+import { ReauthBanner } from "../common/ReauthBanner";
+import { IconButton } from "../ui/Button";
 import s from "./focus.module.css";
 
 const ROW = 48;
@@ -60,6 +63,8 @@ function itemKey(item: ReturnType<typeof buildListItems>[number]): string {
 
 /** Classic ("compact") inbox UI: one tight line per thread, no avatar. */
 const ROW_COMPACT = 36;
+/** Room under the last row: the bottom fade and the floating command bar. */
+const LIST_BOTTOM = 96;
 const GROUP = 36;
 
 /**
@@ -106,6 +111,7 @@ export function FocusList({ hidden }: { hidden: boolean }) {
   const photos = settings?.showSenderPhotos ?? true;
   // Settings > Appearance > Inbox UI. Classic is the compact list without
   // avatars; Avatar keeps the taller rows with sender photos or initials.
+  // (Thread style only changes the open conversation, never these rows.)
   const compact = settings?.inboxUi !== "avatar";
   const rowHeight = compact ? ROW_COMPACT : ROW;
   const selfEmails = useMemo(
@@ -121,7 +127,7 @@ export function FocusList({ hidden }: { hidden: boolean }) {
   // tabs collapse into bundle rows above Important, or sit among the threads
   // by their newest mail when "Mix bundles into the list" is on. Expanded
   // inline bundles add their threads in display order, like ThreadOrderSync.
-  const { bundles, show: showBundles, inline } = useBundles();
+  const { bundles, show: showBundles, inline, inBundle } = useBundles();
   const expandedBundles = useUi((st) => st.expandedBundles);
   const threads = useMemo(
     () => (inline ? inlineThreadOrder(loaded, bundles, expandedBundles) : loaded),
@@ -252,6 +258,12 @@ export function FocusList({ hidden }: { hidden: boolean }) {
     getScrollElement: () => scrollRef.current,
     estimateSize: (i) => (itemsRef.current[i]?.kind === "header" ? GROUP : rowHeight),
     overscan: 12,
+    // The bottom of the list sits under the fade and the floating command
+    // bar: room to scroll the last rows above them, and the keyboard cursor
+    // kept clear of them (and of the top edge).
+    paddingEnd: LIST_BOTTOM,
+    scrollPaddingEnd: LIST_BOTTOM,
+    scrollPaddingStart: 8,
     // Don't force a synchronous React render on every scroll event; let
     // React batch it into the next frame. Keeps scrolling at 120Hz.
     useFlushSync: false,
@@ -278,8 +290,13 @@ export function FocusList({ hidden }: { hidden: boolean }) {
   // closing the reader lands back on the right row).
   useEffect(() => {
     if (selectedThreadId == null) return;
-    const idx = itemsRef.current.findIndex((it) => it.kind === "thread" && it.thread.id === selectedThreadId);
-    if (idx >= 0) virtualizer.scrollToIndex(idx, { align: "auto" });
+    const list = itemsRef.current;
+    const idx = list.findIndex((it) => it.kind === "thread" && it.thread.id === selectedThreadId);
+    if (idx < 0) return;
+    // The first email goes all the way up, so the group label and any other
+    // tabs' rows above it (which the cursor skips) show too.
+    if (!list.slice(0, idx).some((it) => it.kind === "thread")) virtualizer.scrollToOffset(0);
+    else virtualizer.scrollToIndex(idx, { align: "auto" });
   }, [selectedThreadId, virtualizer]);
 
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
@@ -341,17 +358,37 @@ export function FocusList({ hidden }: { hidden: boolean }) {
   const onOpenBundle = useCallback((b: Bundle) => {
     const st = useUi.getState();
     if (inline) st.toggleBundle(b.key);
+    // One email in the bundle: open it, not a tab holding just it (#234).
+    else if (b.threads.length === 1 && !b.hasMore) st.openThread(b.threads[0].id);
     else st.selectInboxTab(b);
   }, [inline]);
   const onShowAllBundle = useCallback((b: Bundle) => useUi.getState().selectInboxTab(b), []);
+  useLeaveEmptiedTab(threads.length, query.isLoading);
   const selectionSet = useMemo(() => new Set(selection), [selection]);
 
   return (
     <div className={s.listLayer} data-hidden={hidden || undefined} aria-hidden={hidden || undefined}>
       <div className={s.listHead}>
+        {inBundle && (
+          // Tabs hidden behind bundles (#226): this tab stands alone, with
+          // a way back. Esc goes back too.
+          <IconButton
+            icon="chevronLeft"
+            label={t("common:focus.backToImportant")}
+            title={`${t("common:focus.backToImportant")} (Esc)`}
+            className="-ms-2 self-center"
+            onClick={() => useUi.getState().selectInboxTab({ splitId: SPLIT_IMPORTANT })}
+          />
+        )}
         <h1 className={s.listTitle}>{title}</h1>
         {unread > 0 && <span className={s.listCount}>{t("common:focus.unread", { count: unread })}</span>}
+        {/* Set aside (#225): in the header, where the floating command bar
+            and the list's bottom fade can't cover it. */}
+        <AsideTray className={s.asideTray} />
       </div>
+      {/* An account that needs signing in again stops syncing: say so here,
+          not only with the top bar's status icon. */}
+      <ReauthBanner className="mx-3 mb-2 rounded-control border border-hairline" />
       {loading ? (
         <div className={s.skeletons}>
           {Array.from({ length: 8 }, (_, i) => (
@@ -365,7 +402,7 @@ export function FocusList({ hidden }: { hidden: boolean }) {
         </div>
       ) : (
         <div ref={scrollRef} className={s.scroller} data-selecting={selection.length > 0 || undefined}>
-          <div style={{ position: "relative", height: virtualizer.getTotalSize() + 88 }}>
+          <div style={{ position: "relative", height: virtualizer.getTotalSize() }}>
             {virtualItems.map((vi) => {
               const item = items[vi.index];
               if (!item) return null;
@@ -444,7 +481,6 @@ export function FocusList({ hidden }: { hidden: boolean }) {
           {isFetchingNextPage && <div className={s.loadingMore}>{t("common:loading")}</div>}
         </div>
       )}
-      <AsideTray className={s.asideTray} />
     </div>
   );
 }
@@ -479,6 +515,7 @@ const FocusBundleRow = memo(function FocusBundleRow({
       type="button"
       className={s.row}
       data-bundle
+      data-bundle-threads={bundleRowTargets(bundle)}
       data-unread={bundle.unread || undefined}
       aria-expanded={inline ? expanded : undefined}
       onClick={() => onOpen(bundle)}
@@ -604,15 +641,18 @@ const FocusRow = memo(function FocusRow({
           type="button"
           className={s.faceCheck}
           tabIndex={-1}
-          aria-label={checked ? t("common:threadRow.deselect") : t("common:threadRow.select")}
+          aria-label={t("common:threadRow.selectSubject", { subject: thread.subject || t("inbox:pane.noSubject") })}
+          aria-pressed={checked}
           onMouseDown={(e) => {
             if (e.button !== 0) return;
             e.preventDefault();
             stop(e);
             onGutterDown(thread.id);
           }}
-          // The press already toggled (or swept) on mouse up.
-          onClick={stop}
+          onClick={(e) => {
+            stop(e);
+            if (e.detail === 0) useUi.getState().toggleSelect(thread.id);
+          }}
         >
           <span className={s.check}>
             <Check size={12} strokeWidth={2.25} aria-hidden="true" />

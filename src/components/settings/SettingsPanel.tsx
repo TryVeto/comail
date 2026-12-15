@@ -11,8 +11,9 @@ import { call } from "../../ipc/commands";
 import { errorMessage } from "../../ipc/errors";
 import { appVersion } from "../../ipc/updater";
 import { refreshAvailableUpdate, useAvailableUpdate } from "../../lib/availableUpdate";
+import { setAutoDownloadUpdates, useAutoDownloadUpdates } from "../../lib/autoDownloadUpdates";
 import { HEATMAP_OPACITY, heatmapLevel } from "../../lib/heatmap";
-import { clearUpdateInstallError, useInstallUpdate, useUpdateInstallStatus } from "../../lib/useInstallUpdate";
+import { advanceUpdate, updateStatusText, useUpdateInstallStatus } from "../../lib/useInstallUpdate";
 import type {
   AiAutomationRule,
   AiTier,
@@ -58,11 +59,14 @@ import { CLIENT_LOGOS } from "./mcpLogos";
 import { DataLocationSettings } from "./DataLocationSettings";
 import {
   setBetaFullWidth,
+  setFocusThreadStyle,
+  useFocusThreadStyle,
+  type FocusThreadStyle,
   setBetaReaderFullWidth,
+  setBetaUi,
   setFocusOpenMotion,
   FOCUS_OPEN_DELAYS,
   FOCUS_OPEN_DURATIONS,
-  setBetaUi,
   setFocusCommandBar,
   setFocusFolderTree,
   setFocusMailboxBar,
@@ -77,11 +81,11 @@ import {
   useFocusToolbarIcons,
   type FocusCommandBar,
 } from "../../lib/betaUi";
-import { BetaBadge } from "../ui/BetaBadge";
 import { LabelsSection } from "./LabelsPanel";
 import { McpSection } from "./McpSettings";
 import a from "./aiSettings.module.css";
 import { fx, FxButton, FxInput, FxSearch, FxTextarea } from "./betaKit";
+import { LayoutPicker } from "./LayoutPicker";
 import {
   ACCENT_PRESETS,
   accentHex,
@@ -107,9 +111,9 @@ import {
   Button,
   Checkbox,
   EmptyState,
+  IconButton,
   inputCls,
   PageHeader,
-  PanelShell,
   Segmented,
   Select,
   SettingRow,
@@ -135,7 +139,7 @@ const DEFAULT_SETTINGS: Settings = {
   higherDarkContrast: false,
   language: "system",
   calendarWeekStart: "monday",
-  inboxUi: "outlook",
+  inboxUi: "classic",
   showSenderPhotos: true,
   showBundles: true,
   tabCounts: "unread",
@@ -234,7 +238,7 @@ const DEFAULT_SETTINGS: Settings = {
 };
 
 function SettingsNavIcon({ tab }: { tab: SettingsTab }) {
-  if (tab === "ai") return <Icon name="sparkle" size={18} className="co-ai-icon" />;
+  if (tab === "ai") return <Icon name="sparkle" size={18} />;
   const paths: Record<Exclude<SettingsTab, "ai" | "theme">, React.ReactNode> = {
     appearance: (
       <>
@@ -270,6 +274,12 @@ function SettingsNavIcon({ tab }: { tab: SettingsTab }) {
       <>
         <rect x="2" y="6" width="20" height="12" rx="2" />
         <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8" />
+      </>
+    ),
+    labs: (
+      <>
+        <path d="M9 3h6M10 3v6L4.5 18.5A1.6 1.6 0 0 0 5.9 21h12.2a1.6 1.6 0 0 0 1.4-2.5L14 9V3" />
+        <path d="M7 15h10" />
       </>
     ),
     about: (
@@ -376,6 +386,9 @@ export function SettingsPanel() {
   const { data: labels } = useLabels();
   const [tab, setTab] = useState<SettingsTab>("appearance");
   const [query, setQuery] = useState("");
+  const focusPageHeading = useRef(false);
+  const pageTitle = useRef<HTMLHeadingElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const beta = useBetaUi();
 
   const TAB_KEYS: SettingsTab[] = [
@@ -397,6 +410,7 @@ export function SettingsPanel() {
     "sync",
     "stats",
     "storage",
+    "labs",
     "about",
   ];
 
@@ -413,6 +427,24 @@ export function SettingsPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, requestedTab, set]);
   const showHints = useShowShortcutHints();
+
+  useEffect(() => {
+    if (!open) {
+      setQuery("");
+      return;
+    }
+    const previous = document.activeElement;
+    pageTitle.current?.focus({ preventScroll: true });
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) {
+        previous.focus({ preventScroll: true });
+      }
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (content.current) content.current.scrollTop = 0;
+  }, [tab, query, open]);
 
   if (!open) return null;
   const s = settings ?? DEFAULT_SETTINGS;
@@ -467,6 +499,7 @@ export function SettingsPanel() {
     accounts: t("settings:section.accounts"),
     sync: t("settings:section.sync"),
     storage: t("settings:section.storage"),
+    labs: t("settings:section.labs"),
     about: t("settings:section.about"),
   };
 
@@ -485,13 +518,23 @@ export function SettingsPanel() {
     },
     {
       label: t("settings:navigation.system"),
-      tabs: ["accounts", "sync", "stats", "storage", "about"],
+      tabs: ["accounts", "sync", "stats", "storage", "labs", "about"],
     },
   ];
 
   // Flat index of every setting, so search can jump straight to its tab.
   // `label` is localized (matches localized queries); `keywords` add English synonyms.
   const INDEX: { tab: SettingsTab; label: string; keywords: string }[] = [
+    {
+      tab: "labs",
+      label: t("settings:labs.outlookLabel"),
+      keywords: "labs experimental outlook classic legacy look three panes ribbon reading pane",
+    },
+    {
+      tab: "about",
+      label: t("settings:about.autoDownload"),
+      keywords: "automatic updates download install restart version release",
+    },
     {
       tab: "mcp",
       label: t("settings:section.mcp"),
@@ -506,8 +549,9 @@ export function SettingsPanel() {
     },
     {
       tab: "appearance",
-      label: t("settings:betaUi.label"),
-      keywords: "beta ui focus new layout redesign command bar experimental",
+      label: t("settings:layout.label"),
+      keywords:
+        "layout three panes reading pane preview pane split view outlook columns classic beta ui focus new layout redesign command bar experimental",
     },
     {
       tab: "theme",
@@ -879,7 +923,7 @@ export function SettingsPanel() {
             className={
               beta
                 ? fx.navTitle
-                : "mb-1 px-3 text-2xs font-semibold tracking-[0.13em] text-ink-faint uppercase"
+                : "mb-1 px-3 text-xs font-medium text-ink-faint"
             }
           >
             {group.label}
@@ -894,7 +938,7 @@ export function SettingsPanel() {
                 fx={fx.navItem}
                 className={`group flex w-full items-center gap-2.5 rounded-control px-3 py-1.5 text-left text-base transition-colors ${
                   sidebarTab === k && q === ""
-                    ? "bg-accent/10 font-medium text-accent"
+                    ? "bg-bg2 font-medium text-ink"
                     : "text-ink-muted hover:bg-bg2 hover:text-ink"
                 }`}
               >
@@ -902,11 +946,7 @@ export function SettingsPanel() {
                   className={
                     beta
                       ? fx.navIcon
-                      : `flex size-6 shrink-0 items-center justify-center rounded-control ${
-                          sidebarTab === k && q === ""
-                            ? "bg-accent/10"
-                            : "bg-bg1 group-hover:bg-bg0"
-                        }`
+                      : "flex size-6 shrink-0 items-center justify-center"
                   }
                 >
                   <SettingsNavIcon tab={k} />
@@ -922,8 +962,7 @@ export function SettingsPanel() {
 
   const search = (
     <FxSearch
-      className={`${inputCls} !w-[280px] max-w-[60%] !py-1.5`}
-      fxClassName="w-[280px] max-w-[60%]"
+      className={`${inputCls} w-full !py-1.5`}
       label={t("settings:search.placeholder")}
       placeholder={t("settings:search.placeholder")}
       value={query}
@@ -933,57 +972,48 @@ export function SettingsPanel() {
     />
   );
 
-  if (q !== "") {
-    return (
-      <PanelShell
-        title={t("settings:title")}
-        onClose={() => set({ panel: null })}
-        sidebar={sideNav}
-        search={search}
-        width={940}
-      >
-        {results.length === 0 ? (
-          <p className="py-6 text-center text-base text-ink-faint">
-            {t("settings:search.noResults", { query: q })}
-          </p>
-        ) : (
-          <div className="flex flex-col gap-1">
-            {results.map((e, i) => (
-              <FxButton
-                key={`${e.tab}-${i}`}
-                onClick={() => goTab(e.tab)}
-                fx={fx.row}
-                className="flex items-center justify-between gap-3 rounded-control px-3 py-2 text-left hover:bg-bg2"
-              >
-                <span className={beta ? undefined : "text-base text-ink"}>{e.label}</span>
-                <span
-                  className={
-                    beta
-                      ? fx.tag
-                      : "shrink-0 rounded bg-bg2 px-1.5 py-px text-2xs font-semibold tracking-wide text-ink-faint uppercase"
-                  }
-                >
-                  {e.tab === "theme" || e.tab === "appearance"
-                    ? `${TAB_LABELS.appearance} › ${e.tab === "theme" ? TAB_LABELS.theme : t("settings:appearanceTabs.layout")}`
-                    : TAB_LABELS[e.tab]}
-                </span>
-              </FxButton>
-            ))}
-          </div>
-        )}
-      </PanelShell>
+  const searchResults = results.length === 0 ? (
+      <p className="py-6 text-center text-base text-ink-faint">
+        {t("settings:search.noResults", { query: q })}
+      </p>
+    ) : (
+      <div className="flex flex-col gap-1">
+        {results.map((e, i) => (
+          <FxButton
+            key={`${e.tab}-${i}`}
+            onClick={() => {
+              focusPageHeading.current = true;
+              goTab(e.tab);
+            }}
+            fx={fx.row}
+            className="flex items-center justify-between gap-3 rounded-control px-3 py-2 text-left hover:bg-bg2"
+          >
+            <span className={beta ? undefined : "text-base text-ink"}>{e.label}</span>
+            <span
+              className={
+                beta
+                  ? fx.tag
+                  : "shrink-0 rounded bg-bg2 px-1.5 py-px text-2xs font-semibold tracking-wide text-ink-faint uppercase"
+              }
+            >
+              {e.tab === "theme" || e.tab === "appearance"
+                ? `${TAB_LABELS.appearance} › ${e.tab === "theme" ? TAB_LABELS.theme : t("settings:appearanceTabs.layout")}`
+                : TAB_LABELS[e.tab]}
+            </span>
+          </FxButton>
+        ))}
+      </div>
     );
-  }
 
-  return (
-    <PanelShell
-      title={t("settings:title")}
-      onClose={() => set({ panel: null })}
-      sidebar={sideNav}
-      search={search}
-      width={940}
-    >
+  const settingsContent = (
+    <>
       <PageHeader
+        headingRef={(heading) => {
+          if (heading && focusPageHeading.current) {
+            focusPageHeading.current = false;
+            heading.focus();
+          }
+        }}
         title={TAB_LABELS[sidebarTab]}
         description={
           tab === "stats"
@@ -1571,6 +1601,21 @@ export function SettingsPanel() {
 
         {tab === "storage" && <DataLocationSettings />}
 
+        {tab === "labs" && (
+          <SettingsGroup title={t("settings:section.labs")}>
+            <SettingRow label={t("settings:labs.outlookLabel")} hint={t("settings:labs.outlookHint")}>
+              <Toggle
+                label={t("settings:labs.outlookLabel")}
+                checked={s.inboxUi === "outlook" && !beta}
+                onChange={(on) => {
+                  if (on && beta) setBetaUi(false);
+                  void updateSettings({ inboxUi: on ? "outlook" : "classic" });
+                }}
+              />
+            </SettingRow>
+          </SettingsGroup>
+        )}
+
         {tab === "about" && <AboutSection />}
         {tab === "about" && <TransferSettings />}
 
@@ -1640,7 +1685,40 @@ export function SettingsPanel() {
 
         {tab === "sync" && <SyncSection />}
       </div>
-    </PanelShell>
+    </>
+  );
+
+  return (
+    <main
+      aria-labelledby="settings-page-title"
+      className={`${beta ? fx.scope : ""} flex min-h-0 flex-1 flex-col overflow-hidden bg-bg1`}
+    >
+      <header
+        data-tauri-drag-region
+        className="flex shrink-0 items-center gap-3 border-b border-hairline px-4 py-2"
+      >
+        <IconButton
+          icon="chevronLeft"
+          label={t("common:action.back")}
+          title={`${t("common:action.back")} (Esc)`}
+          onClick={() => set({ panel: null })}
+        />
+        <h1 id="settings-page-title" ref={pageTitle} tabIndex={-1} className="text-md font-semibold text-ink outline-none">
+          {t("settings:title")}
+        </h1>
+      </header>
+      <div className="flex min-h-0 flex-1 max-[560px]:flex-col">
+        <aside className="flex min-h-0 w-[min(248px,40%)] shrink-0 flex-col border-r border-hairline bg-bg0 max-[560px]:max-h-[38%] max-[560px]:w-full max-[560px]:border-r-0 max-[560px]:border-b">
+          <div className="shrink-0 border-b border-hairline px-3 py-2.5">{search}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-3">{sideNav}</div>
+        </aside>
+        <div ref={content} className="min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+          <div className="mx-auto max-w-[960px] px-4 py-5 sm:px-8 sm:py-7">
+            {q !== "" ? searchResults : settingsContent}
+          </div>
+        </div>
+      </div>
+    </main>
   );
 }
 
@@ -2058,9 +2136,9 @@ type UpdateCheck =
 function AboutSection() {
   const { t } = useTranslation();
   const pushToast = useUi((s) => s.pushToast);
-  const install = useInstallUpdate("inline");
   const availableVersion = useAvailableUpdate();
-  const installation = useUpdateInstallStatus();
+  const autoDownload = useAutoDownloadUpdates();
+  const installation = useUpdateInstallStatus((s) => s.status);
   const [version, setVersion] = useState("");
   const [check, setCheck] = useState<UpdateCheck>({ kind: "idle" });
 
@@ -2069,7 +2147,6 @@ function AboutSection() {
   }, []);
 
   async function onCheck() {
-    clearUpdateInstallError();
     setCheck({ kind: "checking" });
     try {
       const update = await refreshAvailableUpdate();
@@ -2088,14 +2165,17 @@ function AboutSection() {
   }
 
   const checking = check.kind === "checking";
-  const installing = installation?.kind === "installing";
-  const offer = availableVersion && installation?.kind !== "error";
+  const downloading = installation?.kind === "downloading";
+  const busy = downloading || installation?.kind === "preparing" || installation?.kind === "installing";
+  const ready = installation?.kind === "ready" || (installation?.kind === "error" && installation.retry === "restart");
+  const offer = !!availableVersion || !!installation;
+  const offeredVersion = installation?.kind === "ready" ? installation.version : availableVersion;
   const checkMessage = check.kind === "error"
     ? check.message
-    : availableVersion
-      ? t("settings:about.updateAvailable", { version: availableVersion })
+    : offeredVersion
+      ? t("settings:about.updateAvailable", { version: offeredVersion })
       : check.kind === "current" ? t("settings:about.upToDate") : "";
-  const message = installation?.message ?? checkMessage;
+  const message = installation && installation.kind !== "ready" ? updateStatusText(installation, t) : checkMessage;
   const error = installation?.kind === "error" || (!installation && check.kind === "error");
 
   return (
@@ -2108,12 +2188,12 @@ function AboutSection() {
             <div role="status" aria-atomic="true" className={error ? "text-danger" : "text-ink"}>
               {message}
             </div>
-            {installing && (
+            {downloading && (
               <progress
                 className="h-1.5 w-full accent-accent"
-                aria-label={installation.message}
-                value={installation.progress ?? undefined}
-                max={1}
+                aria-label={message}
+                value={installation.percent ?? undefined}
+                max={100}
               />
             )}
           </>
@@ -2126,12 +2206,25 @@ function AboutSection() {
           <Button
             size="sm"
             variant={offer ? "primary" : "secondary"}
-            busy={checking || installing}
-            onClick={offer ? install : () => void onCheck()}
+            busy={checking || busy}
+            onClick={offer ? () => void advanceUpdate() : () => void onCheck()}
           >
-            {t(offer ? "settings:about.restartInstall" : checking ? "settings:about.checking" : "settings:about.checkUpdates")}
+            {t(ready ? "settings:about.restartInstall"
+              : installation?.kind === "error" ? "settings:about.retryDownload"
+              : offer ? "settings:about.downloadUpdate"
+              : checking ? "settings:about.checking" : "settings:about.checkUpdates")}
           </Button>
         </div>
+      </SettingRow>
+      <SettingRow
+        label={t("settings:about.autoDownload")}
+        hint={t("settings:about.autoDownloadHint")}
+      >
+        <Toggle
+          label={t("settings:about.autoDownload")}
+          checked={autoDownload}
+          onChange={setAutoDownloadUpdates}
+        />
       </SettingRow>
       <SettingRow
         label={t("settings:about.logs")}
@@ -3660,23 +3753,24 @@ function BetaUiRow() {
   const mailboxBar = useFocusMailboxBar();
   const folderTree = useFocusFolderTree();
   const openMotion = useFocusOpenMotion();
+  const threadStyle = useFocusThreadStyle();
   const focusLabelId = useId();
   return (
     <div>
-      <SettingRow
-        label={
-          <span id={focusLabelId} className="flex items-center gap-2">
-            {t("settings:betaUi.label")}
-            <BetaBadge />
-          </span>
-        }
-        hint={t("settings:betaUi.hint")}
-      >
-        <Toggle label={t("settings:betaUi.label")} checked={beta} onChange={setBetaUi} />
-      </SettingRow>
+      <LayoutPicker labelId={focusLabelId} />
       {/* Focus layout preferences apply only while Focus is enabled. */}
       {beta && (
-        <div className={fx.focusSubsettings} role="group" aria-labelledby={focusLabelId}>
+        <div className={fx.focusSubsettings} role="group" aria-label={t("settings:betaUi.label")}>
+          <SettingRow label={t("settings:betaUi.threadStyleLabel")} hint={t("settings:betaUi.threadStyleHint")}>
+            <Segmented<FocusThreadStyle>
+              value={threadStyle}
+              options={[
+                { value: "focus", label: t("settings:betaUi.threadStyleFocus") },
+                { value: "classic", label: t("settings:betaUi.threadStyleClassic") },
+              ]}
+              onChange={setFocusThreadStyle}
+            />
+          </SettingRow>
           <SettingRow label={t("settings:betaUi.toolbarIconsLabel")} hint={t("settings:betaUi.toolbarIconsHint")}>
             <Toggle label={t("settings:betaUi.toolbarIconsLabel")} checked={toolbarIcons} onChange={setFocusToolbarIcons} />
           </SettingRow>

@@ -1,4 +1,11 @@
 {
+  "layout": {
+    "label": "Bố cục",
+    "hint": "Cách sắp xếp ứng dụng. Chỉ trên thiết bị này.",
+    "classic": "Cổ điển",
+    "panes": "Ba khung",
+    "focus": "Focus"
+  },
   "trayBadge": {
     "label": "Số trên biểu tượng khay",
     "hint": "Hiện số thư chưa đọc trên biểu tượng ở khay hệ thống và trong chú thích của nó.",
@@ -723,6 +730,10 @@
     "cancel": "Hủy"
   },
   "betaUi": {
+    "threadStyleLabel": "Kiểu hiển thị cuộc trò chuyện",
+    "threadStyleHint": "Cách cuộc trò chuyện đang mở hiển thị trong Focus. Cổ điển hiển thị phẳng trên nền trắng, có khung liên hệ bên cạnh khi cửa sổ rộng. Danh sách thư theo Giao diện hộp thư.",
+    "threadStyleFocus": "Focus",
+    "threadStyleClassic": "Cổ điển",
     "toolbarIconsLabel": "Thanh công cụ chỉ có biểu tượng",
     "toolbarIconsHint": "Hiển thị biểu tượng thay cho nhãn của Lịch, Soạn thư và menu tài khoản.",
     "commandBarLabel": "Thanh lệnh",
@@ -850,13 +861,28 @@
     "upToDate": "Bạn đang dùng phiên bản mới nhất.",
     "updateAvailable": "Đã có phiên bản {{version}}.",
     "restartInstall": "Khởi động lại và cài đặt",
+    "downloadUpdate": "Tải bản cập nhật",
+    "downloadUpdateLabel": "Có bản cập nhật. Tải bản cập nhật",
+    "retryDownload": "Thử tải lại",
+    "autoDownload": "Tự động tải bản cập nhật khi có",
+    "autoDownloadHint": "Comail tải bản cập nhật và chờ bạn khởi động lại để cài đặt.",
     "preparingUpdate": "Đang chuẩn bị cập nhật…",
     "downloading": "Đang tải bản cập nhật… {{percent}}%",
     "downloadingUnknown": "Đang tải bản cập nhật…",
     "installing": "Đang cài đặt bản cập nhật…",
     "logs": "Nhật ký",
     "logsHint": "Mở thư mục chứa các tệp nhật ký trên máy tính này.",
-    "openLogs": "Xem thư mục nhật ký"
+    "openLogs": "Xem thư mục nhật ký",
+    "barUpdate": "Cập nhật lên {{version}}",
+    "barUpdateShort": "Cập nhật",
+    "barDownloading": "Đang tải {{percent}}%",
+    "barDownloadingUnknown": "Đang tải…",
+    "barRestart": "Khởi động lại để cập nhật",
+    "barInstalling": "Đang cài đặt…",
+    "barRetry": "Thử lại",
+    "updateNetworkError": "Không kết nối được máy chủ cập nhật. Kiểm tra kết nối mạng rồi thử lại.",
+    "updateDownloadFailed": "Không tải được bản cập nhật. Hãy thử lại.",
+    "restartFailed": "Bản cập nhật đã được cài nhưng Comail không khởi động lại được. Hãy thoát rồi mở lại Comail."
   },
   "storage": {
     "folderLabel": "Thư mục dữ liệu",
@@ -1095,13 +1121,13 @@
   "font": {
     "label": "Phông chữ",
     "hint": "Đổi phông chữ của ứng dụng. Thư giữ nguyên phông chữ gốc.",
-    "system": "Hệ thống",
+    "system": "Mặc định (Inter)",
     "custom": "Phông Google tùy chỉnh",
     "customPlaceholder": "Bất kỳ phông Google nào, vd. Poppins",
     "apply": "Áp dụng",
     "browse": "Duyệt phông chữ",
-    "loadFailed": "Không tải được phông \"{{name}}\" từ Google Fonts. Đang dùng phông hệ thống.",
-    "useSystem": "Dùng phông hệ thống",
+    "loadFailed": "Không tải được phông \"{{name}}\" từ Google Fonts. Đang dùng phông mặc định.",
+    "useSystem": "Dùng phông mặc định",
     "customActive": "Đang dùng {{name}} từ Google Fonts"
   },
   "mcp": {
