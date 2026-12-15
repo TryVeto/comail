@@ -16,6 +16,7 @@ import { relativeTime } from "../../lib/format";
 import { getCommands, runAvailableCommand, useShortcutHint } from "../../keyboard/registry";
 import { latestUnsubscribeMessage, unsubscribeFromMessage } from "../../lib/unsubscribe";
 import { Composer } from "../compose/Composer";
+import { ReadingHeader } from "../outlook/Outlook";
 import { AiBadge, AiSurface } from "../ui/Ai";
 import { Button, IconButton } from "../ui/Button";
 import { SectionLabel } from "../ui/Field";
@@ -63,7 +64,7 @@ export function openConversationDraft({
   });
 }
 
-export function ConversationScreen({ threadId }: { threadId: number }) {
+export function ConversationScreen({ threadId, outlook }: { threadId: number; outlook?: boolean }) {
   const { t } = useTranslation();
   const hint = useShortcutHint();
   const { data, isLoading, isError } = useThread(threadId);
@@ -394,7 +395,7 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
         data-reader-column
         className={`mx-auto flex max-w-[860px] flex-col gap-4 px-6 py-6 pb-24 ${beta ? st.column : ""}`}
       >
-        {beta ? (
+        {outlook ? <ReadingHeader subject={data.thread.subject} /> : beta ? (
           <header className={st.header}>
             <div className={st.headerMain}>
               <Button size="sm" variant="ghost" icon="chevronLeft" className={st.back} onClick={() => openThread(null)}>
@@ -556,7 +557,7 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
         )}
 
         {/* BETA: the command bar already shows the shortcuts. */}
-        {!beta && (
+        {!beta && !outlook && (
         <footer data-reader-hints className="mt-2 flex items-center gap-2 text-[12px] text-ink-faint">
           {[
             { keys: [hint("reply-all")], label: t("thread:footer.replyAll") },

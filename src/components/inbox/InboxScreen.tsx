@@ -20,8 +20,9 @@ import { SplitTabs } from "./SplitTabs";
 import { AsideTray } from "../common/AsideTray";
 import { ThreadList } from "./ThreadList";
 import { TipsBar } from "./TipsBar";
+import { OutlookListHeader } from "../outlook/Outlook";
 
-export function InboxScreen() {
+export function InboxScreen({ oldestFirst = false, onSort }: { oldestFirst?: boolean; onSort?: () => void }) {
   const { t } = useTranslation();
   const view = useUi((s) => s.view);
   const splitId = useUi((s) => s.splitId);
@@ -67,7 +68,10 @@ export function InboxScreen() {
     labelFilter,
     folderFilter,
   );
-  const threads = useMemo(() => flattenThreads(query.data), [query.data]);
+  const threads = useMemo(() => {
+    const rows = flattenThreads(query.data);
+    return oldestFirst ? [...rows].reverse() : rows;
+  }, [query.data, oldestFirst]);
 
   const activeFolder = folders?.find((f) => f.id === folderFilter);
   const viewTitle = activeFolder ? folderLeafName(activeFolder) : t(`common:view.${view}`);
@@ -109,7 +113,11 @@ export function InboxScreen() {
   return (
     <div className="relative z-10 flex min-h-0 flex-1 flex-col">
       <ReauthBanner />
-      {view === "inbox" && !hideTabs && <SplitTabs />}
+      {onSort ? <OutlookListHeader title={emptyTitle} oldestFirst={oldestFirst} onSort={onSort} />
+        : view === "inbox" && !hideTabs && <SplitTabs />}
+      {oldestFirst && hasNextPage && (
+        <button className="py-1 text-accent" disabled={isFetchingNextPage} onClick={onEndReached}>Load older messages</button>
+      )}
 
       {empty ? (
         <InboxZero viewTitle={emptyTitle} />
@@ -119,7 +127,7 @@ export function InboxScreen() {
           selfEmails={selfEmails}
           labelMap={labelMap}
           accountMeta={accountFilter == null ? accountMeta : undefined}
-          onEndReached={onEndReached}
+          onEndReached={oldestFirst ? undefined : onEndReached}
           isFetchingMore={query.isFetchingNextPage}
           groupByDate={settings?.groupByDate ?? true}
           layout={settings?.inboxUi}
@@ -132,7 +140,7 @@ export function InboxScreen() {
         />
       )}
       <AsideTray />
-      {view === "inbox" && <TipsBar />}
+      {!onSort && view === "inbox" && <TipsBar />}
     </div>
   );
 }

@@ -135,7 +135,7 @@ const DEFAULT_SETTINGS: Settings = {
   higherDarkContrast: false,
   language: "system",
   calendarWeekStart: "monday",
-  inboxUi: "classic",
+  inboxUi: "outlook",
   showSenderPhotos: true,
   showBundles: true,
   tabCounts: "unread",
@@ -1068,7 +1068,7 @@ export function SettingsPanel() {
             </details>
             <SettingsGroup title={t("settings:groups.appLayout")}>
               <BetaUiRow />
-              {!beta && (
+              {!beta && s.inboxUi !== "outlook" && (
                 <SettingRow label={t("settings:pinSidebar.label")} hint={t("settings:pinSidebar.hint")}>
                   <Toggle
                     label={t("settings:pinSidebar.label")}
@@ -1081,7 +1081,10 @@ export function SettingsPanel() {
             <SettingsGroup title={t("settings:groups.inboxLayout")}>
             <InboxUiPicker
               value={s.inboxUi}
-              onChange={(inboxUi) => void updateSettings({ inboxUi })}
+              onChange={(inboxUi) => {
+                if (beta) setBetaUi(false);
+                void updateSettings({ inboxUi });
+              }}
             />
             {s.inboxUi === "avatar" && (
               <SettingRow

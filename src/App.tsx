@@ -1,5 +1,6 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { OutlookFolders, OutlookRibbon, OutlookStatus, EmptyReader } from "./components/outlook/Outlook";
 import { useTranslation } from "react-i18next";
 import { CalendarDrawer } from "./components/calendar/CalendarDrawer";
 import { CalendarScreen } from "./components/calendar/CalendarScreen";
@@ -130,12 +131,16 @@ export default function App() {
   // only a brand-new message takes over the screen as its own compose view.
   const sidebarDocked = useSidebarDocked();
   const beta = useBetaUi();
+  const outlook = useSettings().data?.inboxUi === "outlook" && !beta && screen !== "onboarding";
+  const [oldestFirst, setOldestFirst] = useState(false);
+  const searchOpen = useUi((s) => s.searchOpen);
+  const mail = outlook && !searchOpen && (screen === "inbox" || screen === "conversation");
 
   return (
-    <div className="relative isolate flex h-full flex-col bg-bg0 text-ink">
-      <ThreadOrderSync />
-      {screen === "inbox" && inboxEmpty && !beta && <AppBackdrop />}
-      {screen !== "onboarding" && !beta && <TopBar />}
+    <div data-layout={outlook ? "outlook" : undefined} className="relative isolate flex h-full flex-col bg-bg0 text-ink">
+      <ThreadOrderSync oldestFirst={outlook && oldestFirst} />
+      {screen === "inbox" && inboxEmpty && !beta && !outlook && <AppBackdrop />}
+      {outlook ? <OutlookRibbon /> : screen !== "onboarding" && !beta && <TopBar />}
 
       {accountsLoading && !PREVIEW_ONBOARDING ? (
         <div className="flex flex-1 items-center justify-center">
@@ -149,7 +154,14 @@ export default function App() {
         <FocusShell screen={screen} />
       ) : (
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
-          <Sidebar docked={sidebarDocked} />
+          {outlook ? <OutlookFolders /> : <Sidebar docked={sidebarDocked} />}
+          {mail && (
+            <section className={`ol-list ${openThreadId != null ? "ol-reading" : ""}`}>
+              <ErrorBoundary>
+                <InboxScreen oldestFirst={oldestFirst} onSort={() => setOldestFirst(!oldestFirst)} />
+              </ErrorBoundary>
+            </section>
+          )}
           <div className="flex min-w-0 flex-1 overflow-hidden">
           <ErrorBoundary resetKey={`${screen}:${openThreadId ?? ""}`}>
             {screen === "compose" ? (
@@ -162,10 +174,10 @@ export default function App() {
             ) : screen === "subscriptions" ? (
               <SubscriptionsScreen />
             ) : screen === "conversation" ? (
-              <ConversationScreen threadId={openThreadId!} />
+              <ConversationScreen threadId={openThreadId!} outlook={outlook} />
             ) : screen === "search" ? (
               <SearchScreen />
-            ) : (
+            ) : mail ? <EmptyReader /> : (
               <InboxScreen />
             )}
           </ErrorBoundary>
@@ -173,6 +185,7 @@ export default function App() {
           </div>
         </div>
       )}
+      {outlook && <OutlookStatus />}
       {!beta && <CommandPalette />}
       <SnoozePopover />
       <MovePopover />
@@ -192,7 +205,7 @@ export default function App() {
       <Toasts />
       {/* One-time invite to the Focus layout for people on the classic UI,
           once they have an account and are past setup. */}
-      <BetaInvite ready={screen !== "onboarding" && !accountsLoading && (accounts?.length ?? 0) > 0} />
+      {!outlook && <BetaInvite ready={screen !== "onboarding" && !accountsLoading && (accounts?.length ?? 0) > 0} />}
       <FpsMeter />
     </div>
   );
@@ -332,7 +345,7 @@ function AddAccountOverlay() {
  * J/K + auto-advance work identically from the list, a conversation,
  * or search results.
  */
-function ThreadOrderSync() {
+function ThreadOrderSync({ oldestFirst }: { oldestFirst: boolean }) {
   const view = useUi((s) => s.view);
   const splitId = useUi((s) => s.splitId);
   const labelFilter = useUi((s) => s.labelFilter);
@@ -358,8 +371,9 @@ function ThreadOrderSync() {
       return searchQuery.trim() ? (searchResults.data?.threads ?? []).map((t) => t.id) : [];
     }
     const threads = flattenThreads(threadsQuery.data);
+    if (oldestFirst) return threads.map(t => t.id).reverse();
     return (inline ? inlineThreadOrder(threads, bundles, expandedBundles) : threads).map((t) => t.id);
-  }, [searchOpen, searchQuery, searchResults.data, threadsQuery.data, inline, bundles, expandedBundles]);
+  }, [searchOpen, searchQuery, searchResults.data, threadsQuery.data, inline, bundles, expandedBundles, oldestFirst]);
 
   useEffect(() => {
     const { visibleThreadIds: cur, selection, selectAnchorId } = useUi.getState();

@@ -572,8 +572,8 @@ export interface Settings {
   language: string;
   /** First day shown in calendar week and month views. */
   calendarWeekStart: "sunday" | "monday";
-  /** Inbox UI: classic dense line, or tall avatar rows + bundles. */
-  inboxUi: "classic" | "avatar";
+  /** Three-pane Outlook, classic dense line, or tall avatar rows + bundles. */
+  inboxUi: "outlook" | "classic" | "avatar";
   /** Avatar inbox UI: load sender photos from Gravatar (initials fallback). */
   showSenderPhotos: boolean;
   /** Avatar inbox UI: other tabs as bundle rows at the top of Important. */

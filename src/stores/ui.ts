@@ -190,6 +190,7 @@ interface UiState {
   helpOpen: boolean;
   /** left mailbox drawer (hamburger) */
   sidebarOpen: boolean;
+  outlookFoldersToggled: boolean;
   sidebarPinned: boolean;
   /** which management panel is open (settings / snippets / splits) */
   panel: PanelKind | null;
@@ -437,6 +438,7 @@ export const useUi = create<UiState>((set, get) => ({
   paletteOpen: false,
   helpOpen: false,
   sidebarOpen: false,
+  outlookFoldersToggled: false,
   sidebarPinned: loadCalendarPref<unknown>("comail.sidebarPinned", false) === true,
   panel: null,
   settingsTab: null,

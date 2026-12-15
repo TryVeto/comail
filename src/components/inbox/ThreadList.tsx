@@ -8,7 +8,8 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
-import type { Label, ThreadSummary } from "../../ipc/types";
+import type { Label, Settings, ThreadSummary } from "../../ipc/types";
+import { OutlookRow } from "../outlook/Outlook";
 import { buildCommandContext, mailboxAction } from "../../keyboard/context";
 import { useShortcutHint } from "../../keyboard/registry";
 import { overlayExit } from "../../lib/exitAnimation";
@@ -44,7 +45,7 @@ type ThreadListProps = {
   /** Reveal ⌘/Ctrl+1..9 jump numbers on the first nine rows (search screen). */
   jumpHints?: boolean;
   /** Avatar: tall rows with avatars, no contact pane. */
-  layout?: "classic" | "avatar";
+  layout?: Settings["inboxUi"];
   /** Avatar UI only: load Gravatar photos into avatars. */
   photos?: boolean;
   showPreviews?: boolean;
@@ -107,6 +108,7 @@ export function ThreadList({
   // Virtualized items: threads plus interleaved date headers. `rows` stays the
   // thread-only array (selection, keyboard cursor, leave animation all index by
   // thread), while `items` is what the virtualizer lays out.
+  const outlook = layout === "outlook";
   const items = useMemo(
     () =>
       buildListItems(
@@ -116,15 +118,14 @@ export function ThreadList({
         Date.now(),
         sections,
         inlineBundles ? { expanded: inlineBundles } : undefined,
+        outlook,
       ),
-    [rows, groupByDate, bundles, sections, inlineBundles],
+    [rows, groupByDate, bundles, sections, inlineBundles, outlook],
   );
   const itemsRef = useRef(items);
   itemsRef.current = items;
   const avatarUi = layout === "avatar";
-  const rowHeight = avatarUi ? AVATAR_ROW_HEIGHT : ROW_HEIGHT;
-  const rowHeightRef = useRef(rowHeight);
-  rowHeightRef.current = rowHeight;
+  const rowHeight = outlook ? (showPreviews ? 76 : 56) : avatarUi ? AVATAR_ROW_HEIGHT : ROW_HEIGHT;
 
   // While ⌘/Ctrl is held on the search screen, map the first nine threads to
   // their jump-to number so each row can show its ⌘/Ctrl+1..9 badge.
@@ -182,6 +183,10 @@ export function ThreadList({
   // Row click: Shift = range, Cmd/Ctrl = toggle one, plain = open.
   const handleRowClick = useCallback(
     (id: number, e: ReactMouseEvent) => {
+      if (outlook) {
+        if (e.shiftKey || e.metaKey || e.ctrlKey) openThread(null);
+        else useUi.getState().clearSelection();
+      }
       if (e.shiftKey) {
         useUi.getState().selectRange(id, true);
       } else if (e.metaKey || e.ctrlKey) {
@@ -190,7 +195,7 @@ export function ThreadList({
         openThread(id);
       }
     },
-    [openThread],
+    [openThread, outlook],
   );
 
   // Right-click a row: open the context menu at the pointer. If the row is part
@@ -302,23 +307,22 @@ export function ThreadList({
   }, [threads, selectedThreadId, selectedIndex, selectThread]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  // Press-and-drag sweeps a contiguous range (shared with the Focus list).
-  // Every item is one row tall here, headers and bundles included.
-  const { onGutterDown, onRowDown } = useRowSweep(
-    scrollRef,
-    itemsRef,
-    useCallback((y: number) => Math.floor(y / rowHeightRef.current), []),
-  );
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => rowHeight,
+    estimateSize: (i) => outlook && items[i]?.kind === "header" ? 27 : rowHeight,
     overscan: 12,
   });
-  // UI switch: drop cached sizes so every row re-lays out at the new height.
+  const { onGutterDown, onRowDown } = useRowSweep(
+    scrollRef,
+    itemsRef,
+    useCallback((y: number) => Math.floor(y / rowHeight), [rowHeight]),
+  );
+  // Outlook's shorter date headers can move when the thread order changes.
+  const variableRows = outlook ? items : null;
   useEffect(() => {
     virtualizer.measure();
-  }, [rowHeight, virtualizer]);
+  }, [rowHeight, virtualizer, variableRows]);
 
   // Keep the keyboard cursor on screen. Only scrolls when the selected row is
   // actually out of view, so hovering a visible row never triggers a scroll.
@@ -331,11 +335,10 @@ export function ThreadList({
     );
     if (idx < 0) return;
     const top = idx * rowHeight;
-    const bottom = top + rowHeight;
-    if (top < el.scrollTop || bottom > el.scrollTop + el.clientHeight) {
+    if (outlook || top < el.scrollTop || top + rowHeight > el.scrollTop + el.clientHeight) {
       virtualizer.scrollToIndex(idx, { align: "auto" });
     }
-  }, [selectedThreadId, virtualizer, rowHeight]);
+  }, [selectedThreadId, virtualizer, rowHeight, outlook]);
 
   // Infinite scroll.
   const virtualItems = virtualizer.getVirtualItems();
@@ -361,7 +364,8 @@ export function ThreadList({
             if (item.kind === "header") {
               return (
                 <div key={`h-${item.key}`} className={`absolute inset-x-0${shifting ? " co-row-shift" : ""}`} style={style}>
-                  <DateHeader label={item.label} subtitle={item.subtitle} avatarUi={avatarUi} />
+                  {outlook ? <div className="ol-date">{item.label}</div>
+                    : <DateHeader label={item.label} subtitle={item.subtitle} avatarUi={avatarUi} />}
                 </div>
               );
             }
@@ -398,7 +402,14 @@ export function ThreadList({
                 className={`absolute inset-x-0${item.nested ? " ps-8" : ""}${shifting ? " co-row-shift" : ""}`}
                 style={style}
               >
-                <ThreadRow
+                {outlook ? (
+                  <button className="ol-row" data-thread-row={th.id} data-selected={th.id === selectedThreadId}
+                    data-checked={selection.includes(th.id)} data-unread={th.unreadCount > 0}
+                    onClick={e => handleRowClick(th.id, e)} onContextMenu={e => handleRowContextMenu(th.id, e)}
+                    onMouseEnter={() => handleRowHover(th.id)} onMouseLeave={() => handleRowHover(null)}>
+                    <OutlookRow thread={th} selfEmails={selfEmails} preview={showPreviews} />
+                  </button>
+                ) : <ThreadRow
                   thread={th}
                   selected={th.id === selectedThreadId}
                   checked={selection.includes(th.id)}
@@ -419,7 +430,7 @@ export function ThreadList({
                   avatarUi={avatarUi}
                   photos={photos}
                   showPreview={showPreviews}
-                />
+                />}
               </div>
             );
           })}
@@ -429,7 +440,7 @@ export function ThreadList({
         )}
       </div>
 
-      {!avatarUi && (
+      {!avatarUi && !outlook && (
         <ContactPane
           thread={selectedThread}
           recent={recentWithContact}
@@ -440,7 +451,7 @@ export function ThreadList({
       )}
 
       {selection.length > 0 && (
-        <BulkBar count={selection.length} withPane={!avatarUi} onClear={clearSelection} />
+        <BulkBar count={selection.length} withPane={!avatarUi && !outlook} onClear={clearSelection} />
       )}
     </div>
   );

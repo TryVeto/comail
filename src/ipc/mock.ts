@@ -1976,7 +1976,7 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   higherDarkContrast: false,
   language: "system",
   calendarWeekStart: "monday",
-  inboxUi: "avatar", // the seed ships sender photos; show them
+  inboxUi: "outlook",
   showSenderPhotos: true,
   showBundles: true,
   tabCounts: "unread",

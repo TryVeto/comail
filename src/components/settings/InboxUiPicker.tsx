@@ -23,9 +23,9 @@ export function InboxUiPicker({
     <div>
       <div className={beta ? fx.settingLabel : "text-base text-ink"}>{t("settings:inboxUi.label")}</div>
       <div className={beta ? fx.settingHint : "mt-0.5 text-xs text-ink-faint"}>{t("settings:inboxUi.hint")}</div>
-      <div className="mt-3 grid grid-cols-2 gap-3">
-        {(["classic", "avatar"] as const).map((ui) => {
-          const selected = value === ui;
+      <div className="mt-3 grid grid-cols-3 gap-3">
+        {(["outlook", "classic", "avatar"] as const).map((ui) => {
+          const selected = !beta && value === ui;
           return (
             <FxButton
               key={ui}
@@ -37,12 +37,12 @@ export function InboxUiPicker({
                 selected ? "border-accent" : "border-hairline hover:border-hairline-strong"
               }`}
             >
-              <div className="h-[118px] bg-bg0 px-3 py-2.5">
-                {ui === "classic" ? <ClassicMock /> : <AvatarMock />}
+              <div className="h-[118px] w-full bg-bg0 px-3 py-2.5">
+                {ui === "outlook" ? <OutlookMock /> : ui === "classic" ? <ClassicMock /> : <AvatarMock />}
               </div>
-              <div className="flex items-center justify-between border-t border-hairline bg-bg1 px-3 py-2">
+              <div className="flex w-full items-center justify-between border-t border-hairline bg-bg1 px-3 py-2">
                 <span className={`text-base ${selected ? "font-semibold text-ink" : "text-ink-muted"}`}>
-                  {t(`settings:inboxUi.${ui}`)}
+                  {ui === "outlook" ? "Outlook classic" : t(`settings:inboxUi.${ui}`)}
                 </span>
                 <span
                   className={`flex size-4 items-center justify-center rounded-full ${
@@ -63,6 +63,24 @@ export function InboxUiPicker({
 /** Bar placeholder for mock text. */
 function Bar({ w, strong = false }: { w: string; strong?: boolean }) {
   return <span className={`h-[5px] shrink-0 rounded-full ${strong ? "bg-ink-muted/70" : "bg-ink-faint/35"}`} style={{ width: w }} />;
+}
+
+function OutlookMock() {
+  return (
+    <div className="h-full border border-hairline bg-bg1">
+      <div className="h-2 bg-[#0072c6]" />
+      <div className="flex gap-1 border-b border-hairline bg-bg2 p-1">
+        {[0,1,2,3,4,5].map(i => <span key={i} className="size-2 border border-ink-muted" />)}
+      </div>
+      <div className="grid h-[69px] grid-cols-[23%_35%_1fr] divide-x divide-hairline">
+        {[6,5,3].map(n => (
+          <div key={n} className="flex flex-col gap-1.5 p-1">
+            {Array.from({ length: n }, (_, i) => <Bar key={i} w={i ? "95%" : "75%"} strong={!i} />)}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 function ClassicMock() {
@@ -99,9 +117,9 @@ function AvatarMock() {
             className="size-[18px] shrink-0 rounded-full"
             style={{ background: `color-mix(in srgb, hsl(${h} 45% 55%) 45%, var(--bg2))` }}
           />
-          <Bar w="22%" strong />
-          <Bar w="24%" strong />
-          <Bar w="30%" />
+          <Bar w="18%" strong />
+          <Bar w="20%" strong />
+          <Bar w="22%" />
         </div>
       ))}
       <div className="flex items-center gap-2">
@@ -111,7 +129,7 @@ function AvatarMock() {
         {[0, 1, 2].map((c) => (
           <span key={c} className="flex items-center gap-1">
             <span className="size-[9px] rounded-full" style={{ background: `hsl(${c * 110 + 40} 60% 60%)` }} />
-            <Bar w="18px" />
+            <Bar w="10px" />
           </span>
         ))}
       </div>

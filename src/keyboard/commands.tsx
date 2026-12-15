@@ -1369,7 +1369,13 @@ export const ALL_COMMANDS: Command[] = [
     when: (ctx) => !ctx.composerOpen && !ctx.panelOpen,
     // BETA has no sidebar: the same key opens the top-left view menu
     // (Inbox, Starred, Sent, ... Calendar), its stand-in.
-    run: () => (isBetaUi() ? window.dispatchEvent(new Event(FOCUS_VIEW_MENU_EVENT)) : toggleSidebar()),
+    run: () => {
+      if (isBetaUi()) window.dispatchEvent(new Event(FOCUS_VIEW_MENU_EVENT));
+      else if (queryClient.getQueryData<Settings>(["settings"])?.inboxUi === "outlook") {
+        const ui = useUi.getState();
+        ui.set({ outlookFoldersToggled: !ui.outlookFoldersToggled });
+      } else toggleSidebar();
+    },
   },
   {
     id: "manage-snippets",
