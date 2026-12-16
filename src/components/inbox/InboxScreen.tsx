@@ -13,15 +13,15 @@ import { SPLIT_IMPORTANT, SPLIT_OTHER, useUi } from "../../stores/ui";
 import { accountColor, accountShortName } from "../../lib/format";
 import { folderLeafName } from "../../lib/folders";
 import { inlineThreadOrder, type Bundle } from "../../lib/listItems";
-import { useBundles } from "../../lib/useBundles";
+import { useBundles, useLeaveEmptiedTab } from "../../lib/useBundles";
 import { ReauthBanner } from "../common/ReauthBanner";
 import { InboxZero } from "./InboxZero";
-import { SplitTabs } from "./SplitTabs";
 import { AsideTray } from "../common/AsideTray";
 import { ThreadList } from "./ThreadList";
 import { TipsBar } from "./TipsBar";
+import { OutlookListHeader } from "../outlook/Outlook";
 
-export function InboxScreen() {
+export function InboxScreen({ oldestFirst = false, onSort }: { oldestFirst?: boolean; onSort?: () => void }) {
   const { t } = useTranslation();
   const view = useUi((s) => s.view);
   const splitId = useUi((s) => s.splitId);
@@ -67,7 +67,10 @@ export function InboxScreen() {
     labelFilter,
     folderFilter,
   );
-  const threads = useMemo(() => flattenThreads(query.data), [query.data]);
+  const threads = useMemo(() => {
+    const rows = flattenThreads(query.data);
+    return oldestFirst ? [...rows].reverse() : rows;
+  }, [query.data, oldestFirst]);
 
   const activeFolder = folders?.find((f) => f.id === folderFilter);
   const viewTitle = activeFolder ? folderLeafName(activeFolder) : t(`common:view.${view}`);
@@ -90,7 +93,7 @@ export function InboxScreen() {
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   const avatarUi = settings?.inboxUi === "avatar";
-  const { bundles, show: showBundles, inline, hideTabs } = useBundles();
+  const { bundles, show: showBundles, inline } = useBundles();
   const expandedBundles = useUi((s) => s.expandedBundles);
   const toggleBundle = useUi((s) => s.toggleBundle);
   // Inline: expanded bundles' threads join the list, in display order, so the
@@ -100,16 +103,26 @@ export function InboxScreen() {
     [inline, threads, bundles, expandedBundles],
   );
   const openBundle = useCallback(
-    (b: Bundle) => (inline ? toggleBundle(b.key) : selectInboxTab(b)),
+    (b: Bundle) => {
+      if (inline) return toggleBundle(b.key);
+      // One email in the bundle: open it, not a tab holding just it (#234).
+      if (b.threads.length === 1 && !b.hasMore) return useUi.getState().openThread(b.threads[0].id);
+      selectInboxTab(b);
+    },
     [inline, toggleBundle, selectInboxTab],
   );
+  useLeaveEmptiedTab(threads.length, query.isLoading);
 
   const empty = !query.isLoading && threads.length === 0 && bundles.length === 0;
 
   return (
     <div className="relative z-10 flex min-h-0 flex-1 flex-col">
       <ReauthBanner />
-      {view === "inbox" && !hideTabs && <SplitTabs />}
+      {/* The split tabs live in the top bar; Outlook classic draws its own list header. */}
+      {onSort && <OutlookListHeader title={emptyTitle} oldestFirst={oldestFirst} onSort={onSort} />}
+      {oldestFirst && hasNextPage && (
+        <button className="py-1 text-accent" disabled={isFetchingNextPage} onClick={onEndReached}>Load older messages</button>
+      )}
 
       {empty ? (
         <InboxZero viewTitle={emptyTitle} />
@@ -119,7 +132,7 @@ export function InboxScreen() {
           selfEmails={selfEmails}
           labelMap={labelMap}
           accountMeta={accountFilter == null ? accountMeta : undefined}
-          onEndReached={onEndReached}
+          onEndReached={oldestFirst ? undefined : onEndReached}
           isFetchingMore={query.isFetchingNextPage}
           groupByDate={settings?.groupByDate ?? true}
           layout={settings?.inboxUi}
@@ -132,7 +145,7 @@ export function InboxScreen() {
         />
       )}
       <AsideTray />
-      {view === "inbox" && <TipsBar />}
+      {!onSort && view === "inbox" && <TipsBar />}
     </div>
   );
 }

@@ -25,7 +25,7 @@ export function InboxUiPicker({
       <div className={beta ? fx.settingHint : "mt-0.5 text-xs text-ink-faint"}>{t("settings:inboxUi.hint")}</div>
       <div className="mt-3 grid grid-cols-2 gap-3">
         {(["classic", "avatar"] as const).map((ui) => {
-          const selected = value === ui;
+          const selected = !beta && value === ui;
           return (
             <FxButton
               key={ui}
@@ -37,10 +37,10 @@ export function InboxUiPicker({
                 selected ? "border-accent" : "border-hairline hover:border-hairline-strong"
               }`}
             >
-              <div className="h-[118px] bg-bg0 px-3 py-2.5">
+              <div className="h-[118px] w-full bg-bg0 px-3 py-2.5">
                 {ui === "classic" ? <ClassicMock /> : <AvatarMock />}
               </div>
-              <div className="flex items-center justify-between border-t border-hairline bg-bg1 px-3 py-2">
+              <div className="flex w-full items-center justify-between border-t border-hairline bg-bg1 px-3 py-2">
                 <span className={`text-base ${selected ? "font-semibold text-ink" : "text-ink-muted"}`}>
                   {t(`settings:inboxUi.${ui}`)}
                 </span>
@@ -99,9 +99,9 @@ function AvatarMock() {
             className="size-[18px] shrink-0 rounded-full"
             style={{ background: `color-mix(in srgb, hsl(${h} 45% 55%) 45%, var(--bg2))` }}
           />
-          <Bar w="22%" strong />
-          <Bar w="24%" strong />
-          <Bar w="30%" />
+          <Bar w="18%" strong />
+          <Bar w="20%" strong />
+          <Bar w="22%" />
         </div>
       ))}
       <div className="flex items-center gap-2">
@@ -111,7 +111,7 @@ function AvatarMock() {
         {[0, 1, 2].map((c) => (
           <span key={c} className="flex items-center gap-1">
             <span className="size-[9px] rounded-full" style={{ background: `hsl(${c * 110 + 40} 60% 60%)` }} />
-            <Bar w="18px" />
+            <Bar w="10px" />
           </span>
         ))}
       </div>

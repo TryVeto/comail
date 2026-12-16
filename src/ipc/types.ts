@@ -572,8 +572,8 @@ export interface Settings {
   language: string;
   /** First day shown in calendar week and month views. */
   calendarWeekStart: "sunday" | "monday";
-  /** Inbox UI: classic dense line, or tall avatar rows + bundles. */
-  inboxUi: "classic" | "avatar";
+  /** Three-pane Outlook, classic dense line, or tall avatar rows + bundles. */
+  inboxUi: "outlook" | "classic" | "avatar";
   /** Avatar inbox UI: load sender photos from Gravatar (initials fallback). */
   showSenderPhotos: boolean;
   /** Avatar inbox UI: other tabs as bundle rows at the top of Important. */
@@ -1509,6 +1509,8 @@ export interface Commands {
   save_attachment(args: { attachmentId: number; dest: string }): Promise<void>;
   /** Reveals the app's logs folder in the OS file manager. */
   open_logs_dir(args: Record<string, never>): Promise<void>;
+  /** The project notice (NOTIFICATION.md on GitHub), or null when there is none. */
+  fetch_notice(args: Record<string, never>): Promise<string | null>;
   /** Where the data lives this launch, and any startup move/fallback notice. */
   data_location_status(args: Record<string, never>): Promise<DataLocationReport>;
   /** Bytes of comail data in the folder in use. */
@@ -1542,6 +1544,9 @@ export interface Commands {
     attachmentId: number;
   }): Promise<AttachmentPreview>;
   list_folders(args: { accountId?: number | null }): Promise<FolderInfo[]>;
+  /** Creates an Archive folder on the server for an account with nowhere to
+   *  archive to, named in the UI `language`. Does nothing if it has one. */
+  create_archive_folder(args: { accountId: number; language: string }): Promise<void>;
 
   perform_action(args: { args: PerformActionArgs }): Promise<ActionResult>;
   undo_last(args: Record<string, never>): Promise<{ undone: boolean }>;
@@ -1602,6 +1607,9 @@ export interface Commands {
   delete_split(args: { splitId: number; expected?: SplitRule }): Promise<void>;
   /** First rule (position order) matching the thread; null when routed by AI/heuristic. */
   find_matching_split(args: { threadId: number }): Promise<SplitRule | null>;
+  /** Move threads into an inbox tab by hand (#227); they stay there ahead of
+   *  every rule. `tab`: "important" | "other" | "label:<id>" | "split:<id>". */
+  move_to_tab(args: { threadIds: number[]; tab: string }): Promise<void>;
   /** Stored tab plus a trace of every split rule tried for the thread. */
   explain_route(args: { threadId: number }): Promise<RouteExplanation>;
   /** Dry-run a draft condition against recent mail. */

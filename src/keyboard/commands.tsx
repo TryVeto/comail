@@ -8,6 +8,7 @@ import { toggleSidebar } from "../lib/sidebar";
 import { createRuleFromThread } from "../lib/ruleFromThread";
 import { printThread } from "../lib/print";
 import { FOCUS_VIEW_MENU_EVENT, isBetaUi, toggleBetaFullWidth, toggleBetaUi } from "../lib/betaUi";
+import { isReadingPane, toggleReadingPane } from "../lib/layout";
 import { call } from "../ipc/commands";
 import { errorMessage } from "../ipc/errors";
 import { subscribeEvent } from "../ipc/events";
@@ -97,7 +98,14 @@ export function threadSelectionText(): string | null {
 
 const noOverlay = (ctx: CommandCtx) => !ctx.composerOpen && !ctx.paletteOpen && !ctx.panelOpen;
 const mailList = (ctx: CommandCtx) => noOverlay(ctx) && ctx.inMailList;
+/** The list's split tabs are on screen: on the list, or beside an open email
+ *  in three panes. */
+const splitTabsShown = (ctx: CommandCtx) =>
+  mailList(ctx) || (noOverlay(ctx) && ctx.inConversation && isReadingPane());
 const mailNavigation = (ctx: CommandCtx) => noOverlay(ctx) && (ctx.inMailList || ctx.inConversation);
+/** Up / down walk the list: in the list itself, and beside an open email in three panes. */
+const listArrows = (ctx: CommandCtx) =>
+  mailList(ctx) || (noOverlay(ctx) && ctx.inConversation && isReadingPane());
 const listOrConvo = (ctx: CommandCtx) => noOverlay(ctx) && ctx.hasTargets;
 /**
  * Like noOverlay but treats the open palette as transparent, so the command
@@ -279,6 +287,75 @@ function splitTabCommand(n: number): Command {
     // Not while search is open - there ⌘/Ctrl+N jumps to the Nth result.
     when: (ctx) => !ctx.composerOpen && !ctx.panelOpen && !ctx.inSearch && inboxTabs().length > index,
     run: (ctx) => ctx.gotoSplitTab(index),
+  };
+}
+
+// ------------------------------------------------------ Move to inbox tab
+
+/** Inbox tabs a conversation can be moved into by hand, with their route keys
+ *  (Gmail label folders are not routed tabs). */
+function movableTabs(): { key: string; name: string }[] {
+  return inboxTabs().flatMap((tab) => {
+    if (tab.labelId != null) return [{ key: `label:${tab.labelId}`, name: tab.name }];
+    if (tab.splitId === -1) return [{ key: "important", name: tab.name }];
+    if (tab.splitId === -2) return [{ key: "other", name: tab.name }];
+    if (tab.splitId != null) return [{ key: `split:${tab.splitId}`, name: tab.name }];
+    return [];
+  });
+}
+
+/** The inbox tab on screen, as a movableTabs() key. */
+function currentTabKey(): string | null {
+  const { splitId, labelFilter, folderFilter } = useUi.getState();
+  if (folderFilter != null) return null;
+  if (labelFilter != null) return `label:${labelFilter}`;
+  if (splitId === -1) return "important";
+  if (splitId === -2) return "other";
+  return splitId != null ? `split:${splitId}` : null;
+}
+
+/** "Move to tab: <name>" (#227): file the selected conversations into an
+ *  inbox tab, where they stay whatever the rules or the AI say. One palette
+ *  slot per tab, like "Go to label". */
+function moveToTabCommand(i: number): Command {
+  return {
+    id: `move-to-tab-${i}`,
+    titleKey: "commands:title.moveToTab",
+    title: () => i18n.t("commands:title.moveToTab", { name: movableTabs()[i]?.name ?? "" }),
+    aliases: ["move to tab", "move to split", "recategorize", "change tab", "file under"],
+    keys: [],
+    section: "Inbox",
+    fixedKeys: true,
+    // Inbox only: elsewhere (Archive, Sent, a label) the move would pin the
+    // conversation's tab without bringing it back to the inbox. The tab being
+    // looked at is skipped: its conversations are already there.
+    when: (ctx) => {
+      if (!ctx.hasTargets || ctx.panelOpen || ctx.composerOpen) return false;
+      if (activeMailView(ctx.ui) !== "inbox") return false;
+      const tab = movableTabs()[i];
+      return tab != null && tab.key !== currentTabKey();
+    },
+    run: (ctx) => {
+      const tab = movableTabs()[i];
+      if (!tab) return;
+      const ids = [...ctx.targets];
+      call("move_to_tab", { threadIds: ids, tab: tab.key })
+        .then(() => {
+          useUi.getState().pushToast({
+            kind: "info",
+            message: i18n.t("commands:toast.movedToTab", { count: ids.length, name: tab.name }),
+          });
+          void queryClient.invalidateQueries({ queryKey: ["threads"] });
+          void queryClient.invalidateQueries({ queryKey: ["thread"] });
+          void queryClient.invalidateQueries({ queryKey: ["unreadCounts"] });
+          // The other tabs' rows at the top, and "why is this here".
+          void queryClient.invalidateQueries({ queryKey: ["bundles"] });
+          void queryClient.invalidateQueries({ queryKey: ["search"] });
+          void queryClient.invalidateQueries({ queryKey: ["explainRoute"] });
+          void queryClient.invalidateQueries({ queryKey: ["matchingSplit"] });
+        })
+        .catch((err) => useUi.getState().pushToast({ kind: "error", message: errorMessage(err) }));
+    },
   };
 }
 
@@ -617,14 +694,17 @@ export const ALL_COMMANDS: Command[] = [
     hiddenInPalette: true,
   },
   {
-    // Arrow keys move the thread cursor only in the list / search - inside a
-    // conversation they move between messages instead (next-message below).
+    // Arrow keys move the thread cursor in the list / search. Inside a
+    // conversation they scroll the email instead (scroll-down below),
+    // except in three panes, where the list sits beside the email and up /
+    // down walk it, as in other three-pane mail apps (N / P still step
+    // through messages).
     id: "list-down",
     titleKey: "commands:title.nextThread",
     aliases: [],
     keys: ["arrowdown"],
     section: "Navigation",
-    when: mailList,
+    when: listArrows,
     run: (ctx) => ctx.moveCursor(1),
     hiddenInPalette: true,
   },
@@ -634,7 +714,7 @@ export const ALL_COMMANDS: Command[] = [
     aliases: [],
     keys: ["arrowup"],
     section: "Navigation",
-    when: mailList,
+    when: listArrows,
     run: (ctx) => ctx.moveCursor(-1),
     hiddenInPalette: true,
   },
@@ -689,7 +769,7 @@ export const ALL_COMMANDS: Command[] = [
     keys: ["tab"],
     section: "Navigation",
     when: (ctx) =>
-      mailList(ctx) && !ctx.inSearch && ctx.ui.view === "inbox" && splitCycleFocusOk(),
+      splitTabsShown(ctx) && !ctx.inSearch && ctx.ui.view === "inbox" && splitCycleFocusOk(),
     run: (ctx) => ctx.cycleSplit(1),
   },
   {
@@ -699,7 +779,7 @@ export const ALL_COMMANDS: Command[] = [
     keys: ["shift+tab"],
     section: "Navigation",
     when: (ctx) =>
-      mailList(ctx) && !ctx.inSearch && ctx.ui.view === "inbox" && splitCycleFocusOk(),
+      splitTabsShown(ctx) && !ctx.inSearch && ctx.ui.view === "inbox" && splitCycleFocusOk(),
     run: (ctx) => ctx.cycleSplit(-1),
   },
   {
@@ -724,10 +804,33 @@ export const ALL_COMMANDS: Command[] = [
     run: () => window.dispatchEvent(new CustomEvent("comail:toggle-expand-all")),
   },
   {
+    // Up / down scroll the open email, as in a browser or Gmail (#241); N / P
+    // step between its messages. Settings > Shortcuts can give the arrows back
+    // to Next / Previous message. Three panes keep the arrows on the list.
+    id: "scroll-down",
+    titleKey: "commands:title.scrollDown",
+    aliases: ["scroll down"],
+    keys: ["arrowdown"],
+    section: "Navigation",
+    when: (ctx) => noOverlay(ctx) && ctx.inConversation && !isReadingPane(),
+    run: () => window.dispatchEvent(new CustomEvent("comail:scroll", { detail: 1 })),
+    hiddenInPalette: true,
+  },
+  {
+    id: "scroll-up",
+    titleKey: "commands:title.scrollUp",
+    aliases: ["scroll up"],
+    keys: ["arrowup"],
+    section: "Navigation",
+    when: (ctx) => noOverlay(ctx) && ctx.inConversation && !isReadingPane(),
+    run: () => window.dispatchEvent(new CustomEvent("comail:scroll", { detail: -1 })),
+    hiddenInPalette: true,
+  },
+  {
     id: "next-message",
     titleKey: "commands:title.nextMessage",
     aliases: ["expand next"],
-    keys: ["n", "arrowdown"],
+    keys: ["n"],
     section: "Navigation",
     when: (ctx) => noOverlay(ctx) && ctx.inConversation,
     run: (ctx) => ctx.nextMessage(1),
@@ -737,7 +840,7 @@ export const ALL_COMMANDS: Command[] = [
     id: "prev-message",
     titleKey: "commands:title.prevMessage",
     aliases: ["expand previous"],
-    keys: ["p", "arrowup"],
+    keys: ["p"],
     section: "Navigation",
     when: (ctx) => noOverlay(ctx) && ctx.inConversation,
     run: (ctx) => ctx.nextMessage(-1),
@@ -844,6 +947,8 @@ export const ALL_COMMANDS: Command[] = [
   },
   // Go to a label: one slot per cached label so titles stay live.
   ...Array.from({ length: 9 }, (_, i) => labelSlotCommand(i)),
+  // Move to an inbox tab: one slot per tab.
+  ...Array.from({ length: 16 }, (_, i) => moveToTabCommand(i)),
 
   // -------------------------------------------------------------- Compose
   {
@@ -1345,11 +1450,20 @@ export const ALL_COMMANDS: Command[] = [
   {
     id: "toggle-beta-ui",
     titleKey: "commands:title.toggleBetaUi",
-    aliases: ["beta", "new ui", "new design", "redesign", "split view", "reading pane"],
+    aliases: ["beta", "new ui", "new design", "redesign"],
     keys: [],
     section: "Meta",
     when: (ctx) => !ctx.composerOpen && !ctx.panelOpen,
     run: toggleBetaUi,
+  },
+  {
+    id: "toggle-reading-pane",
+    titleKey: "commands:title.toggleReadingPane",
+    aliases: ["three panes", "reading pane", "preview pane", "split view", "layout", "outlook"],
+    keys: [],
+    section: "Meta",
+    when: (ctx) => !ctx.composerOpen && !ctx.panelOpen,
+    run: toggleReadingPane,
   },
   {
     id: "toggle-beta-full-width",
@@ -1369,7 +1483,13 @@ export const ALL_COMMANDS: Command[] = [
     when: (ctx) => !ctx.composerOpen && !ctx.panelOpen,
     // BETA has no sidebar: the same key opens the top-left view menu
     // (Inbox, Starred, Sent, ... Calendar), its stand-in.
-    run: () => (isBetaUi() ? window.dispatchEvent(new Event(FOCUS_VIEW_MENU_EVENT)) : toggleSidebar()),
+    run: () => {
+      if (isBetaUi()) window.dispatchEvent(new Event(FOCUS_VIEW_MENU_EVENT));
+      else if (queryClient.getQueryData<Settings>(["settings"])?.inboxUi === "outlook") {
+        const ui = useUi.getState();
+        ui.set({ outlookFoldersToggled: !ui.outlookFoldersToggled });
+      } else toggleSidebar();
+    },
   },
   {
     id: "manage-snippets",

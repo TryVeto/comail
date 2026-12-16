@@ -1171,7 +1171,7 @@ pub struct Settings {
     /// First day shown in calendar week and month views: "sunday" | "monday".
     #[serde(default = "default_calendar_week_start")]
     pub calendar_week_start: String,
-    /// Inbox UI: "classic" (single dense line) | "avatar" (tall rows with
+    /// Inbox UI: "outlook" (Labs: Outlook classic look) | "classic" (single dense line) | "avatar" (tall rows with
     /// avatars and bundled-tab rows).
     #[serde(default = "default_inbox_ui")]
     pub inbox_ui: String,

@@ -14,6 +14,12 @@
     "failed": "No se pudo completar la eliminación permanente: {{detail}}",
     "retrying": "Se está reintentando la eliminación permanente: {{detail}}. Los mensajes siguen ocultos hasta que el servidor lo confirme."
   },
+  "archiveFolder": {
+    "title": "¿Crear una carpeta Archivo?",
+    "body_one": "{{accounts}} no tiene carpeta de archivo. Comail puede crear una llamada «Archivo» en el servidor de correo y archivar allí. También aparecerá en tus otras aplicaciones de correo.",
+    "body_other": "{{accounts}} no tienen carpeta de archivo. Comail puede crear una llamada «Archivo» en cada servidor de correo y archivar allí. También aparecerán en tus otras aplicaciones de correo.",
+    "create": "Crear y archivar"
+  },
   "dateGroup": {
     "today": "Hoy",
     "yesterday": "Ayer",
@@ -341,8 +347,7 @@
     "hasAttachments": "Tiene adjuntos",
     "attachment": "Adjunto",
     "starred": "Destacado",
-    "select": "Seleccionar",
-    "deselect": "Deseleccionar"
+    "selectSubject": "Seleccionar {{subject}}"
   },
   "contextMenu": {
     "open": "Abrir",
@@ -421,7 +426,8 @@
     "understanding": "Interpretando…",
     "intentTo": "Para {{to}}",
     "intentSearch": "Buscar {{query}}",
-    "intentUnclear": "No está claro qué hacer. Pulsa Intro para intentarlo o reformula."
+    "intentUnclear": "No está claro qué hacer. Pulsa Intro para intentarlo o reformula.",
+    "backToImportant": "Volver a Importante"
   },
   "ragIndexing": {
     "label": "Indexando {{pct}} %",
@@ -621,5 +627,8 @@
     "cc": "Cc",
     "date": "Fecha",
     "attachments": "Adjuntos"
+  },
+  "notice": {
+    "learnMore": "Más información"
   }
 }

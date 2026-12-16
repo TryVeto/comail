@@ -98,26 +98,6 @@
   width: 15px;
   height: 15px;
 }
-.topbar .updateButton {
-  flex-shrink: 0;
-  background: #fff;
-  color: #16181d;
-  font-weight: 600;
-}
-.topbar .updateButton:hover,
-.topbar .updateButton:active {
-  background: #edf0f4;
-}
-@media (max-width: 1000px) {
-  .topbar .updateButton {
-    box-sizing: border-box;
-    width: var(--bar-control);
-    padding-inline: 0;
-  }
-  .updateButtonLabel {
-    display: none;
-  }
-}
 /* The account pill: the 28px avatar sits flush in the rounded end, 3px from
    the edge all round, so the circle and the pill share one center. "All
    accounts" shows a line icon instead, which keeps the regular pill padding. */
@@ -348,6 +328,41 @@ button.sync:hover {
   min-height: 0;
   flex: 1;
   justify-content: center;
+}
+/* Mail: the list column, the reader over it, and (classic thread style) the
+   contact pane pinned to the end edge. Its own box, so the calendar drawer
+   still sits beside it in the stage. */
+.mail {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  justify-content: center;
+}
+.readerSlot {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+}
+.aside {
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  inset-inline-end: 0;
+  display: none;
+  width: 340px;
+}
+/* The pane shows on wide windows only (Tailwind's xl). The reader reserves
+   its width, so the email centers in the room left of it. */
+@media (min-width: 80rem) {
+  .aside {
+    display: flex;
+  }
+  .readerSlot[data-aside] {
+    padding-inline-end: 340px;
+  }
 }
 .column {
   position: relative;
@@ -833,6 +848,17 @@ button.sync:hover {
   box-shadow: var(--shadow-floating);
   padding: 0 8px 0 6px;
   transform: translateX(-50%);
+  transition: translate calc(var(--fx-open, 300ms) * 0.6) var(--ease-standard);
+}
+/* With the contact pane open, the bar centers over the reading area instead
+   of the window, so it never covers the pane. */
+@media (min-width: 80rem) {
+  .shell[data-aside] .bar {
+    translate: -170px 0;
+  }
+  :global([dir="rtl"]) .shell[data-aside] .bar {
+    translate: 170px 0;
+  }
 }
 .barSearch {
   display: flex;
@@ -943,7 +969,8 @@ button.sync:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .shell::before {
+  .shell::before,
+  .bar {
     transition: none;
   }
   .listLayer,
@@ -1120,21 +1147,28 @@ button.row:hover {
 
 /* The tray under the inbox for mail set aside (#212). */
 .asideTray {
-  display: flex;
+  display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 10px 20px;
-  border: none;
-  border-top: 1px solid var(--border);
+  gap: 6px;
+  margin-inline-start: auto;
+  align-self: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  padding: 3px 10px;
   background: transparent;
   color: var(--text-secondary);
   font-size: var(--text-sm);
-  text-align: start;
   cursor: default;
 }
 .asideTray:hover {
   background: var(--surface);
   color: var(--foreground);
+}
+
+/* ---- Thread style: classic (Settings > Focus layout) -------------------
+   The classic layout's conversation inside Focus: an open conversation sits
+   on a white page. The mail list keeps Settings > Inbox UI. */
+.shell[data-thread-style="classic"] {
+  --fx-reading-bg: var(--background);
 }

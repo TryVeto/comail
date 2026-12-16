@@ -34,6 +34,8 @@
     "nextSplit": "下一个分栏",
     "prevSplit": "上一个分栏",
     "nextMessage": "下一封邮件",
+    "scrollDown": "向下滚动",
+    "scrollUp": "向上滚动",
     "prevMessage": "上一封邮件",
     "goInbox": "前往收件箱",
     "goStarred": "前往已加星标",
@@ -106,9 +108,11 @@
     "calendarSidebar": "日历：显示/隐藏侧边栏",
     "discardDraft": "丢弃草稿",
     "toggleBetaUi": "切换 BETA 界面",
+    "toggleReadingPane": "切换三栏布局",
     "toggleBetaFullWidth": "切换全宽（BETA）",
     "toggleExpandAll": "展开或折叠所有邮件",
-    "findInConversation": "在会话中查找"
+    "findInConversation": "在会话中查找",
+    "moveToTab": "移到标签页：{{name}}"
   },
   "toast": {
     "noVerificationCode": "最近 30 分钟内没有验证码",
@@ -124,7 +128,8 @@
     "archiveSenderMail_other": "归档其 {{count}} 封旧邮件",
     "couldNotOpenLink": "无法打开链接：{{detail}}",
     "meetingLink": "会议链接：{{url}}",
-    "noMeetingToJoin": "没有带会议链接的近期会议"
+    "noMeetingToJoin": "没有带会议链接的近期会议",
+    "movedToTab_other": "已将 {{count}} 个会话移到 {{name}}"
   },
   "actionLabel": {
     "setAside": "已暂放",

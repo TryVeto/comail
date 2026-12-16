@@ -14,6 +14,12 @@
     "failed": "Chưa thể hoàn tất xóa vĩnh viễn: {{detail}}",
     "retrying": "Đang thử lại xóa vĩnh viễn: {{detail}}. Thư vẫn bị ẩn cho đến khi máy chủ xác nhận."
   },
+  "archiveFolder": {
+    "title": "Tạo thư mục Lưu trữ?",
+    "body_one": "{{accounts}} chưa có thư mục lưu trữ. Comail có thể tạo thư mục “Lưu trữ” trên máy chủ thư và lưu trữ thư vào đó. Bạn cũng sẽ thấy thư mục này trong các ứng dụng thư khác.",
+    "body_other": "{{accounts}} chưa có thư mục lưu trữ. Comail có thể tạo thư mục “Lưu trữ” trên máy chủ thư và lưu trữ thư vào đó. Bạn cũng sẽ thấy thư mục này trong các ứng dụng thư khác.",
+    "create": "Tạo và lưu trữ"
+  },
   "dateGroup": {
     "today": "Hôm nay",
     "yesterday": "Hôm qua",
@@ -341,8 +347,7 @@
     "hasAttachments": "Có tệp đính kèm",
     "attachment": "Tệp đính kèm",
     "starred": "Gắn sao",
-    "select": "Chọn",
-    "deselect": "Bỏ chọn"
+    "selectSubject": "Chọn {{subject}}"
   },
   "contextMenu": {
     "open": "Mở",
@@ -421,7 +426,8 @@
     "understanding": "Đang hiểu…",
     "intentTo": "Gửi {{to}}",
     "intentSearch": "Tìm {{query}}",
-    "intentUnclear": "Chưa rõ cần làm gì. Nhấn Enter để thử, hoặc diễn đạt lại."
+    "intentUnclear": "Chưa rõ cần làm gì. Nhấn Enter để thử, hoặc diễn đạt lại.",
+    "backToImportant": "Quay lại Quan trọng"
   },
   "ragIndexing": {
     "label": "Đang lập chỉ mục {{pct}}%",
@@ -621,5 +627,8 @@
     "cc": "Cc",
     "date": "Ngày",
     "attachments": "Tệp đính kèm"
+  },
+  "notice": {
+    "learnMore": "Tìm hiểu thêm"
   }
 }

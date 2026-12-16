@@ -9,6 +9,237 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.67] - 2026-12-15
+
+### Changed
+
+- **Up and down arrows scroll an open email.** Open an email with Enter,
+  read it with ↑ and ↓ (hold to keep scrolling), and go back with Esc,
+  without clicking into the email first. N and P still move between the
+  messages of a conversation, and Settings > Shortcuts can give the arrows
+  back to Next and Previous message. In three panes the arrows still walk
+  the list. ([#241](https://github.com/NextOSP/comail/issues/241))
+
+## [0.2.66] - 2026-12-15
+
+### Fixed
+
+- **Shortcuts act on the email under the mouse, as highlighted.** Moving
+  the mouse onto an email moves the keyboard cursor there, so E, #, H and
+  the rest act on the row you point at, not on the email that was selected
+  when Comail opened. Scrolling the list under a still mouse counts too.
+  ([#239](https://github.com/NextOSP/comail/issues/239))
+- **Shortcuts over a bundle act on its emails.** With the mouse on a bundle
+  row, a shortcut acts on the emails in that bundle, and never on a
+  different email elsewhere in the list. A bundle with more emails than it
+  shows is left alone; open it to act on them.
+  ([#239](https://github.com/NextOSP/comail/issues/239))
+
+## [0.2.65] - 2026-12-14
+
+### Added
+
+- **News from the project, inside the app.** When there's something every
+  user should know, such as a rename or a change to how the Mac app is
+  signed, Comail shows it once as a notification. It checks along with the
+  update check, and a notice can carry a "Learn more" link and parts meant
+  only for Mac, Windows or Linux.
+
+## [0.2.64] - 2026-12-14
+
+### Changed
+
+- **Send errors say what's wrong and who can fix it.** When a Microsoft 365
+  organization has turned off sending from mail apps (SMTP AUTH), Comail
+  says so and links to the fix, instead of a wall of server codes and
+  "Sign in to your account again", which can't help. Other send errors drop
+  the codes, hostnames and request ids; "Copy details" keeps the full text
+  for an admin or a bug report.
+- **Long notifications are easier to read.** A title, the explanation, then
+  the buttons on their own row. Short ones like "Archived · Undo" stay on
+  one line.
+- **New update button.** It takes the layout's colors in light and dark,
+  fills as the update downloads, turns solid when it's ready to restart,
+  and shows the version on offer.
+
+### Fixed
+
+- A newer release that came out after an older one finished downloading
+  replaces it. Restart & install no longer installs the older version and
+  asks for another update straight after.
+- An update download that stops receiving data gives up after 90 seconds
+  and offers a retry, instead of showing "Downloading…" forever.
+- Update errors explain what happened ("Couldn't reach the update server")
+  instead of showing the updater's raw message.
+
+## [0.2.63] - 2026-12-14
+
+### Fixed
+
+- **Microsoft 365 / Outlook accounts stay signed in.** An account that had
+  also allowed Teams meetings, calendar or photos was signed out about an
+  hour after signing in, and again after every restart or update: renewing
+  its access could return a token for those services instead of mail, which
+  Outlook refused. Comail now asks for mail access by name when it renews.
+  After updating, an account showing "signed out" for this reason should
+  reconnect on its own.
+- **A dropped connection while signing in no longer signs an account out.**
+  A connection reset during login was taken for a wrong password; it now
+  counts as offline and Comail retries.
+
+## [0.2.62] - 2026-12-12
+
+### Changed
+
+- **A bundle with one email opens that email** instead of a tab holding
+  only it. When the last email of a bundled tab is done, deleted or moved,
+  you're back on Important. (#234)
+- **With the tab bar hidden behind bundles,** opening a bundle shows that
+  tab on its own, with a back arrow and its name, instead of bringing the
+  tab bar back. Esc goes back to Important too. (#226)
+- **Holding a key acts once.** Holding E, #, H or any other action key no
+  longer archives, deletes or snoozes one email after another. J, K and the
+  arrows still repeat to move through mail.
+
+### Fixed
+
+- **Focus shows "Sign in again"** when an account needs it, like Classic and
+  Three panes, instead of only a red icon in the top bar.
+- Downloading older mail backs off when a folder keeps timing out or the
+  server refuses to connect: from a minute, doubling, up to an hour, instead
+  of reconnecting every minute. Constant reconnecting could get an Outlook
+  account throttled until signing in failed.
+
+## [0.2.61] - 2026-12-12
+
+### Added
+
+- **Create an Archive folder when there is none.** Accounts with neither an
+  Archive nor an All Mail folder (163.com, 126.com, QQ Mail and similar)
+  used to fail every archive. Comail now offers to create the folder on the
+  server, named in your app language, and then archives.
+- **Update available button** in the top bar of every layout. Click once to
+  download (the button fills as it goes), then Restart & install when you
+  are ready. Settings > About > Automatically download updates downloads
+  new versions by itself, without restarting.
+
+### Changed
+
+- **Settings opens as its own page** in Classic, Three panes and Focus.
+  Back or Esc returns to where you were, with your open email and draft
+  kept. Search sits at the top of the Settings menu.
+
+- **Three panes:** the up and down arrows move through the mail list while
+  an email is open, like left and right, J and K. N and P still step
+  through the messages of a conversation.
+- The same error several times in a row shows once, with a count, instead
+  of a stack of identical messages.
+
+### Fixed
+
+- Deleting a draft that was only saved in Comail (never on the server)
+  removes it right away. Before, the delete waited on the server and failed
+  a day later with "Could not verify remote move", putting the draft back.
+  Drafts that came back this way can be deleted again now. Archiving or
+  moving such a draft files it in Comail without a server move.
+- **Focus:** moving through the list with the keyboard keeps the selected
+  email above the command bar, and going back to the first email scrolls
+  all the way to the top.
+
+## [0.2.60] - 2026-12-11
+
+### Added
+
+- **Three panes layout.** The menu, your mail list and the open email side
+  by side. Pick it under Settings > App layout > Layout (Classic, Three
+  panes or Focus), or with "Toggle three panes" in the command palette.
+  Rows in the list show sender, subject and preview on three lines.
+
+### Changed
+
+- **Thread style in Focus** now changes only the open conversation. The
+  mail list keeps your Inbox UI choice (Compact or Avatar).
+
+### Fixed
+
+- With an email open in three panes, Done, Delete and other actions apply
+  to the rows you ticked, and acting on another row no longer jumps the
+  reader to a different email.
+- Switching layout while writing a reply asks first instead of losing
+  unsaved text.
+- Switching inbox tab closes the open email, so J starts from the first row.
+- The contact pane in Focus sits on the right edge, fades with the email,
+  and is no longer covered by the command bar.
+- The contact pane shows next to search results and for emails inside
+  grouped tab rows.
+- The search box no longer gets squeezed in a narrow list.
+- The back arrow no longer covers the start of the subject.
+- The composer's send hint is no longer cut off; it hides when there's no
+  room.
+- Grouped tab rows no longer show half-cut sender icons.
+- Move to tab only shows in the Inbox and no longer offers the current tab.
+- Split inbox settings: the colour dot saves straight away, shows a focus
+  ring from the keyboard, the delete icon turns red on hover, and "Auto"
+  no longer wraps in Vietnamese.
+
+## [0.2.59] - 2026-12-11
+
+### Added
+
+- **Contact pane in Focus.** With Thread style set to Classic (Settings >
+  App layout), an open conversation shows who it's with and your recent
+  conversations with them on the right, as in the classic layout.
+
+### Changed
+
+- **Calmer Settings.** Plain rows instead of cards inside cards, simple
+  section titles, and the same grey for every section icon.
+- **Split inbox tab list.** Each tab shows its position, a colour dot and
+  its name. Reorder, Hide when empty, Edit and Delete appear when you hover
+  a row or reach it with the keyboard. Click the dot to change a tab's
+  colour.
+- **Message details** list addresses as plain text; copy and search show
+  on hover.
+- **Composer footer.** Send is the one solid button; Send later, Follow up,
+  Attach, Proofread and the rest are quiet text buttons. The footer wraps
+  instead of running past the edge of the draft.
+- The search indexing status in the classic top bar is plain text.
+
+## [0.2.58] - 2026-12-10
+
+### Added
+
+- **A refreshed classic layout.** The inbox tabs sit in the top bar, rows
+  are denser with a blue dot for unread mail, and a contact pane on the
+  right shows who the conversation is with and your recent conversations
+  with them. A conversation opens with Done, Snooze and previous/next
+  buttons in its header, and its messages are cards.
+- **Thread style** for the Focus layout (Settings > App layout, under Focus
+  layout): show conversations the classic way, with the same rows and
+  message cards.
+- **Move to tab** from the command bar: type a tab name (⌘K > "Move to
+  tab: Newsletter") to file a conversation there, including straight into
+  Important. It stays there whatever the rules or the AI decide. (#227)
+- **Inter** is the default font in the classic layout, as in Focus. A font
+  picked in Settings still replaces it.
+
+### Fixed
+
+- The Set aside tray shows in the Focus layout: it now sits in the list
+  header, where the command bar no longer covers it. (#225)
+- Large "All settings" files import again: signatures with pictures made
+  them too big and they were turned away as "not a settings file". (#204)
+- On Gmail, a message sent from Comail (a forward, a reply or a new email)
+  no longer shows twice in Sent and search. (#228)
+- Compose sends to the address you typed and keeps recipients you hadn't
+  finished. (#229)
+- Closing an edited calendar event asks before discarding the changes.
+  (#230)
+- Closing the search filter help keeps your query. (#231)
+- The Settings dialog has a name for screen readers and returns focus when
+  closed. (#232)
+- Screen readers can select and deselect conversations in the list. (#233)
+
 ## [0.2.57] - 2026-12-08
 
 ### Added
@@ -1299,7 +1530,17 @@ here.
 
 - OAuth issues. Logs now persist, and the setup guide has been overhauled.
 
-[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.57...HEAD
+[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.67...HEAD
+[0.2.67]: https://github.com/NextOSP/comail/compare/v0.2.66...v0.2.67
+[0.2.66]: https://github.com/NextOSP/comail/compare/v0.2.65...v0.2.66
+[0.2.65]: https://github.com/NextOSP/comail/compare/v0.2.64...v0.2.65
+[0.2.64]: https://github.com/NextOSP/comail/compare/v0.2.63...v0.2.64
+[0.2.63]: https://github.com/NextOSP/comail/compare/v0.2.62...v0.2.63
+[0.2.62]: https://github.com/NextOSP/comail/compare/v0.2.61...v0.2.62
+[0.2.61]: https://github.com/NextOSP/comail/compare/v0.2.60...v0.2.61
+[0.2.60]: https://github.com/NextOSP/comail/compare/v0.2.59...v0.2.60
+[0.2.59]: https://github.com/NextOSP/comail/compare/v0.2.58...v0.2.59
+[0.2.58]: https://github.com/NextOSP/comail/compare/v0.2.57...v0.2.58
 [0.2.57]: https://github.com/NextOSP/comail/compare/v0.2.56...v0.2.57
 [0.2.56]: https://github.com/NextOSP/comail/compare/v0.2.55...v0.2.56
 [0.2.55]: https://github.com/NextOSP/comail/compare/v0.2.54...v0.2.55

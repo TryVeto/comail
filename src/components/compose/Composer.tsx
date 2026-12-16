@@ -1,9 +1,10 @@
 import { createPortal } from "react-dom";
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import i18n from "../../i18n";
+import { describeSendFailure } from "../../lib/sendError";
 import { errorMessage } from "../../ipc/errors";
 import { call } from "../../ipc/commands";
 import { MOCK_MODE } from "../../ipc/mock";
@@ -60,6 +61,8 @@ import { Switch as KitSwitch } from "../kit/switch/switch";
 import { Textarea as KitTextarea } from "../kit/textarea/textarea";
 import c from "./compose.module.css";
 import { dateLocale } from "../../lib/dateLocale";
+
+type PendingRecipients = Record<RecipientSlot, { text: string; input: HTMLInputElement | null }>;
 
 type SendUndo = Extract<Undoable, { type: "send" }>;
 
@@ -216,7 +219,7 @@ function SendLaterButton({
   const { t } = useTranslation();
   if (!planned) {
     return (
-      <Button icon="clock" onClick={onOpen} disabled={disabled} aria-label={t("compose:sendLater")} title={title}>
+      <Button variant="ghost" icon="clock" onClick={onOpen} disabled={disabled} aria-label={t("compose:sendLater")} title={title}>
         <span className={labelClassName}>{t("compose:sendLater")}</span>
       </Button>
     );
@@ -224,7 +227,7 @@ function SendLaterButton({
   const when = footerTime(planned.at);
   return (
     <span className="inline-flex items-center">
-      <Button icon="clock" onClick={onOpen} disabled={disabled} title={t("compose:plannedHint", { when })}>
+      <Button variant="ghost" icon="clock" onClick={onOpen} disabled={disabled} title={t("compose:plannedHint", { when })}>
         {when}
       </Button>
       <IconButton icon="close" label={t("compose:plannedClear")} onClick={onClear} disabled={disabled} />
@@ -252,6 +255,7 @@ function FollowUpButton({
   if (at == null) {
     return (
       <Button
+        variant="ghost"
         icon="bell"
         onClick={onOpen}
         disabled={disabled}
@@ -268,6 +272,7 @@ function FollowUpButton({
   return (
     <span className="inline-flex items-center">
       <Button
+        variant="ghost"
         icon="bell"
         onClick={onOpen}
         disabled={disabled}
@@ -444,6 +449,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
   const { data: snippets } = useSnippets();
   const { data: aiSettings } = useSettings();
   const confirmOpen = useUi((s) => s.composerConfirmOpen);
+  const composerDirty = useUi((s) => s.composerDirty);
   const accountFilter = useUi((s) => s.accountFilter);
   const set = useUi((s) => s.set);
   const closeComposer = useCallback((confirmedDestination?: (() => void) | null) => {
@@ -467,6 +473,10 @@ function ComposerSession({ state, inline }: ComposerProps) {
   const [to, setTo] = useState<Address[]>(init.to);
   const [cc, setCc] = useState<Address[]>(init.cc);
   const [bcc, setBcc] = useState<Address[]>(init.bcc);
+  const pendingRecipients = useRef<PendingRecipients>({
+    to: { text: "", input: null }, cc: { text: "", input: null }, bcc: { text: "", input: null },
+  });
+  const pendingSlot = () => (["to", "cc", "bcc"] as const).find((slot) => pendingRecipients.current[slot].text.trim());
   const [subject, setSubject] = useState(init.subject);
   /** rich HTML body (plain-text fallback is derived at save/send time) */
   const [body, setBody] = useState(init.bodyHtml);
@@ -600,9 +610,15 @@ function ComposerSession({ state, inline }: ComposerProps) {
   // keyboard focus ring around Discard.
   const confirmPrimaryRef = useRef<HTMLButtonElement>(null);
   const confirmWasOpen = useRef(false);
+  const confirmFocusRecipient = useRef<RecipientSlot | null>(null);
   useEffect(() => {
     if (confirmOpen) confirmPrimaryRef.current?.focus();
-    else if (confirmWasOpen.current) requestAnimationFrame(() => bodyRef.current?.focus());
+    else if (confirmWasOpen.current) requestAnimationFrame(() => {
+      const slot = confirmFocusRecipient.current;
+      confirmFocusRecipient.current = null;
+      if (slot) pendingRecipients.current[slot].input?.focus();
+      else bodyRef.current?.focus();
+    });
     confirmWasOpen.current = confirmOpen;
   }, [confirmOpen]);
   const fieldsRef = useRef({
@@ -722,6 +738,12 @@ function ComposerSession({ state, inline }: ComposerProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const updatePendingRecipient = (slot: RecipientSlot, value: string) => {
+    pendingRecipients.current[slot].text = value;
+    const dirty = saves.dirty || pendingSlot() != null;
+    if (useUi.getState().composerDirty !== dirty) set({ composerDirty: dirty });
+  };
+
   const markDirty = () => {
     if (!saves.dirty) set({ composerDirty: true });
     saves.markDirty();
@@ -760,7 +782,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
     });
     if (useUi.getState().composer === state) {
       setSavedAt(Date.now());
-      set({ composerDirty: saves.dirty, editingDraftId: newId });
+      set({ composerDirty: saves.dirty || !!pendingSlot(), editingDraftId: newId });
     }
     return newId;
   }, [saves, state, set]);
@@ -789,6 +811,12 @@ function ComposerSession({ state, inline }: ComposerProps) {
   const doSend = useCallback(
     async (opts: { sendAt?: number; markDone?: boolean; instant?: boolean } = {}) => {
       const f = fieldsRef.current;
+      const unresolved = pendingSlot();
+      if (unresolved) {
+        pendingRecipients.current[unresolved].input?.focus();
+        pushToast({ kind: "error", message: t("compose:invalidRecipient"), durationMs: 3000 });
+        return;
+      }
       if (f.to.length === 0 && f.cc.length === 0 && f.bcc.length === 0) {
         pushToast({ kind: "error", message: t("compose:addRecipient"), durationMs: 3000 });
         return;
@@ -838,9 +866,14 @@ function ComposerSession({ state, inline }: ComposerProps) {
         closeComposer();
         afterQueued(sent);
       } catch (err) {
+        const raw = errorMessage(err);
+        const failure = describeSendFailure(raw);
         pushToast({
           kind: "error",
-          message: t("compose:couldntSend", { error: errorMessage(err) }),
+          message:
+            failure.kind === "adminDisabledSmtp"
+              ? t("thread:sendError.smtpDisabled")
+              : t("compose:couldntSend", { error: failure.reason || raw }),
         });
         finishing.current = false;
         setBusy(false);
@@ -1314,6 +1347,13 @@ function ComposerSession({ state, inline }: ComposerProps) {
 
   const saveAndClose = async () => {
     if (finishing.current) return;
+    const unresolved = pendingSlot();
+    if (unresolved) {
+      confirmFocusRecipient.current = unresolved;
+      set({ composerConfirmOpen: false });
+      pushToast({ kind: "error", message: t("compose:invalidRecipient"), durationMs: 3000 });
+      return;
+    }
     const { composerDestination } = useUi.getState();
     finishing.current = true;
     setBusy(true);
@@ -1365,6 +1405,12 @@ function ComposerSession({ state, inline }: ComposerProps) {
   // this composer. The draft keeps its id, so nothing is duplicated.
   const popOut = async () => {
     if (finishing.current) return;
+    const unresolved = pendingSlot();
+    if (unresolved) {
+      pendingRecipients.current[unresolved].input?.focus();
+      pushToast({ kind: "error", message: t("compose:invalidRecipient"), durationMs: 3000 });
+      return;
+    }
     finishing.current = true;
     setBusy(true);
     try {
@@ -1534,6 +1580,8 @@ function ComposerSession({ state, inline }: ComposerProps) {
             <div className={c.recipients} data-cc-toggle={!(showCc && showBcc) || undefined}>
               <div className={c.recipientsMain}>
                 <RecipientRow
+                  pendingRecipients={pendingRecipients}
+                  onPendingChange={updatePendingRecipient}
                   to={to}
                   setTo={(v) => {
                     setTo(v);
@@ -1900,6 +1948,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
               labelClassName={c.footLabel}
             />
             <Button
+              variant="ghost"
               icon="paperclip"
               onClick={() => void attachFiles()}
               title={withShortcut(t("compose:attach"), hint("attach-files"))}
@@ -1907,7 +1956,8 @@ function ComposerSession({ state, inline }: ComposerProps) {
               {t("compose:attach")}
             </Button>
             <Button
-              variant="ai"
+              variant="ghost"
+              icon="sparkle"
               onClick={() => void runProofread()}
               busy={proofPending}
               disabled={bodyEmpty}
@@ -1916,7 +1966,8 @@ function ComposerSession({ state, inline }: ComposerProps) {
               {t("compose:proofread")}
             </Button>
             <Button
-              variant="ai"
+              variant="ghost"
+              icon="sparkle"
               aria-pressed={tuneText != null}
               disabled={bodyEmpty}
               title={t("compose:tone.openTip")}
@@ -1926,6 +1977,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
             </Button>
             {isMicrosoftAccount && (
               <Button
+                variant="ghost"
                 icon="video"
                 onClick={() => void createTeamsMeeting()}
                 busy={teamsPending}
@@ -1942,7 +1994,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
             <div className={c.grow} />
             {/* Left of the buttons: the slot keeps its width while empty, so
                 Discard stays at the edge and nothing moves as autosave runs. */}
-            <SaveStatus dirty={saves.dirty} saved={savedAt != null} className={c.saved} />
+            <SaveStatus dirty={composerDirty} saved={savedAt != null} className={c.saved} />
             <Button
               variant="ghost"
               icon="trash"
@@ -2122,6 +2174,8 @@ function ComposerSession({ state, inline }: ComposerProps) {
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
               <RecipientRow
+                pendingRecipients={pendingRecipients}
+                onPendingChange={updatePendingRecipient}
                 to={to}
                 setTo={(v) => {
                   setTo(v);
@@ -2452,8 +2506,8 @@ function ComposerSession({ state, inline }: ComposerProps) {
         </div>
 
         {/* footer */}
-        <div className="mt-1 flex shrink-0 items-center gap-3 border-t border-hairline pt-3">
-          <Button variant="primary" className="px-4" onClick={() => void doSend()} disabled={busy}>
+        <div className="mt-1 flex min-w-0 shrink-0 flex-wrap items-center gap-x-1 gap-y-2 border-t border-hairline pt-3">
+          <Button variant="primary" className="me-2 px-4" onClick={() => void doSend()} disabled={busy}>
             {planned ? t("compose:schedule") : t("compose:send")}
           </Button>
           <SendLaterButton
@@ -2473,6 +2527,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
             onClear={() => setFollowUpAt(null)}
           />
           <Button
+            variant="ghost"
             icon="paperclip"
             onClick={() => void attachFiles()}
             title={withShortcut(t("compose:attach"), hint("attach-files"))}
@@ -2480,8 +2535,8 @@ function ComposerSession({ state, inline }: ComposerProps) {
             {t("compose:attach")}
           </Button>
           <Button
-            variant="ai"
-            size="sm"
+            variant="ghost"
+            icon="sparkle"
             onClick={() => void runProofread()}
             busy={proofPending}
             disabled={isHtmlEmpty(stripSignature(body))}
@@ -2491,6 +2546,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
           </Button>
           {isMicrosoftAccount && (
             <Button
+              variant="ghost"
               icon="video"
               onClick={() => void createTeamsMeeting()}
               busy={teamsPending}
@@ -2500,20 +2556,27 @@ function ComposerSession({ state, inline }: ComposerProps) {
             </Button>
           )}
           {sendHints && (
-            // One line that drops whole hints, never half of one, when the footer runs out of room.
-            <span className="flex h-4 min-w-0 flex-wrap gap-x-1 overflow-hidden text-xs leading-4 text-ink-faint" title={sendHints}>
+            // One line that drops whole hints, never half of one, when the
+            // footer runs out of room: inline blocks wrap out of sight onto a
+            // hidden second line, and the empty first one lets even the first
+            // hint go (a line always keeps at least one item).
+            <span className="block h-4 min-w-0 flex-1 basis-0 overflow-hidden pe-1 text-xs leading-4 text-ink-faint" title={sendHints}>
+              <span aria-hidden className="inline-block w-0" />
               {sendHints.split(" · ").map((part, i) => (
-                <span key={part} className="whitespace-nowrap">
-                  {i > 0 && "· "}
-                  {part}
-                </span>
+                <Fragment key={part}>
+                  {" "}
+                  <span className="inline-block whitespace-nowrap">
+                    {i > 0 && "· "}
+                    {part}
+                  </span>
+                </Fragment>
               ))}
             </span>
           )}
           <div className="grow" />
+          <SaveStatus dirty={composerDirty} saved={savedAt != null} className="text-xs text-ink-faint" />
           <Button
             variant="ghost"
-            size="sm"
             icon="trash"
             onClick={() => set({ composerConfirmOpen: true })}
             title={withShortcut(t("compose:discardDraft"), hint("discard-draft"))}
@@ -2567,7 +2630,6 @@ function ComposerSession({ state, inline }: ComposerProps) {
               />
             </Popover>
           )}
-          <SaveStatus dirty={saves.dirty} saved={savedAt != null} className="text-xs text-ink-faint" />
         </div>
 
         {/* discard / save confirm */}
@@ -2645,6 +2707,8 @@ function ComposerSession({ state, inline }: ComposerProps) {
 }
 
 function RecipientRow(props: {
+  pendingRecipients: React.RefObject<PendingRecipients>;
+  onPendingChange: (slot: RecipientSlot, value: string) => void;
   to: Address[];
   setTo: (v: Address[]) => void;
   cc: Address[];
@@ -2668,6 +2732,8 @@ function RecipientRow(props: {
   });
   const dragProps = (slot: RecipientSlot) => ({
     slot,
+    onPendingChange: (value: string) => props.onPendingChange(slot, value),
+    registerInput: (node: HTMLInputElement | null) => { props.pendingRecipients.current[slot].input = node; },
     dropTarget: drag?.over === slot,
     dragging: drag?.from === slot ? drag.address.email : null,
     onChipPointerDown: (e: PointerEvent, address: Address) => start(e, address, slot),
@@ -2719,7 +2785,8 @@ function RecipientRow(props: {
         // Fold once focus moves on to another control (the subject, the
         // body): not between fields, and not when the window loses focus.
         const next = e.relatedTarget as Node | null;
-        if (next == null || e.currentTarget.contains(next)) return;
+        if (next == null || e.currentTarget.contains(next) ||
+            Object.values(props.pendingRecipients.current).some((entry) => entry.text.trim())) return;
         setFocusTo(false);
         setFolded(true);
       }}

@@ -2,24 +2,25 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useMemo,
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
-import type { Label, ThreadSummary } from "../../ipc/types";
+import type { Label, Settings, ThreadSummary } from "../../ipc/types";
+import { OutlookRow } from "../outlook/Outlook";
 import { buildCommandContext, mailboxAction } from "../../keyboard/context";
 import { useShortcutHint } from "../../keyboard/registry";
 import { overlayExit } from "../../lib/exitAnimation";
-import { primaryCorrespondent } from "../../lib/format";
-import { buildListItems, bundledThreadIds, type Bundle, type SectionHeader } from "../../lib/listItems";
+import { buildListItems, bundledThreadIds, type Bundle, type ListItem, type SectionHeader } from "../../lib/listItems";
+import { useReadingPane } from "../../lib/layout";
 import { useRowSweep } from "../../lib/useRowSweep";
 import { prefetchThread } from "../../queries/hooks";
 import { activeMailView, useUi } from "../../stores/ui";
 import { Button } from "../ui/Button";
 import { BundleRow } from "./BundleRow";
-import { ContactPane } from "./ContactPane";
 import { ThreadRow, type AccountMeta, type QuickAction } from "./ThreadRow";
 
 // Superhuman-like density: one line per thread, ~36px, so a large screen
@@ -44,7 +45,7 @@ type ThreadListProps = {
   /** Reveal ⌘/Ctrl+1..9 jump numbers on the first nine rows (search screen). */
   jumpHints?: boolean;
   /** Avatar: tall rows with avatars, no contact pane. */
-  layout?: "classic" | "avatar";
+  layout?: Settings["inboxUi"];
   /** Avatar UI only: load Gravatar photos into avatars. */
   photos?: boolean;
   showPreviews?: boolean;
@@ -107,6 +108,7 @@ export function ThreadList({
   // Virtualized items: threads plus interleaved date headers. `rows` stays the
   // thread-only array (selection, keyboard cursor, leave animation all index by
   // thread), while `items` is what the virtualizer lays out.
+  const outlook = layout === "outlook";
   const items = useMemo(
     () =>
       buildListItems(
@@ -116,15 +118,29 @@ export function ThreadList({
         Date.now(),
         sections,
         inlineBundles ? { expanded: inlineBundles } : undefined,
+        outlook,
       ),
-    [rows, groupByDate, bundles, sections, inlineBundles],
+    [rows, groupByDate, bundles, sections, inlineBundles, outlook],
   );
   const itemsRef = useRef(items);
   itemsRef.current = items;
   const avatarUi = layout === "avatar";
-  const rowHeight = avatarUi ? AVATAR_ROW_HEIGHT : ROW_HEIGHT;
-  const rowHeightRef = useRef(rowHeight);
-  rowHeightRef.current = rowHeight;
+  const rowHeight = outlook ? (showPreviews ? 76 : 56) : avatarUi ? AVATAR_ROW_HEIGHT : ROW_HEIGHT;
+  // Three panes: the list is a narrow column of taller, stacked rows; headers
+  // and bundles keep their own heights. Outlook classic has shorter date
+  // headers. Otherwise every item is one row tall.
+  const stacked = useReadingPane() && !outlook;
+  const offsets = useMemo(() => {
+    const out = [0];
+    for (const item of items) {
+      const size = stacked ? stackedSize(item, showPreviews)
+        : outlook && item.kind === "header" ? 27 : rowHeight;
+      out.push(out[out.length - 1]! + size);
+    }
+    return out;
+  }, [items, stacked, showPreviews, rowHeight, outlook]);
+  const offsetsRef = useRef(offsets);
+  offsetsRef.current = offsets;
 
   // While ⌘/Ctrl is held on the search screen, map the first nine threads to
   // their jump-to number so each row can show its ⌘/Ctrl+1..9 badge.
@@ -135,27 +151,6 @@ export function ThreadList({
     return m;
   }, [jumpHints, rows]);
 
-  // Contact pane: the highlighted thread and this correspondent's recent
-  // conversations. Derive from `rows` (not `threads`) so the pane stays valid
-  // during the 155ms leave animation.
-  const selectedThread = useMemo(
-    () => rows.find((r) => r.id === selectedThreadId) ?? null,
-    [rows, selectedThreadId],
-  );
-  const recentWithContact = useMemo(() => {
-    if (!selectedThread) return [];
-    const primary = primaryCorrespondent(selectedThread.participants, selfEmails);
-    if (!primary) return [];
-    const email = primary.email.toLowerCase();
-    return threads
-      .filter(
-        (t) =>
-          t.id !== selectedThread.id &&
-          t.participants.some((p) => p.email.toLowerCase() === email),
-      )
-      .sort((a, b) => b.lastMessageAt - a.lastMessageAt)
-      .slice(0, 5);
-  }, [threads, selectedThread, selfEmails]);
 
   // Stable per-row handlers so memoized ThreadRows don't re-render on hover.
   const handleToggleCheck = useCallback((id: number) => toggleSelect(id), [toggleSelect]);
@@ -182,6 +177,10 @@ export function ThreadList({
   // Row click: Shift = range, Cmd/Ctrl = toggle one, plain = open.
   const handleRowClick = useCallback(
     (id: number, e: ReactMouseEvent) => {
+      if (outlook) {
+        if (e.shiftKey || e.metaKey || e.ctrlKey) openThread(null);
+        else useUi.getState().clearSelection();
+      }
       if (e.shiftKey) {
         useUi.getState().selectRange(id, true);
       } else if (e.metaKey || e.ctrlKey) {
@@ -190,7 +189,7 @@ export function ThreadList({
         openThread(id);
       }
     },
-    [openThread],
+    [openThread, outlook],
   );
 
   // Right-click a row: open the context menu at the pointer. If the row is part
@@ -303,22 +302,24 @@ export function ThreadList({
 
   const scrollRef = useRef<HTMLDivElement>(null);
   // Press-and-drag sweeps a contiguous range (shared with the Focus list).
-  // Every item is one row tall here, headers and bundles included.
   const { onGutterDown, onRowDown } = useRowSweep(
     scrollRef,
     itemsRef,
-    useCallback((y: number) => Math.floor(y / rowHeightRef.current), []),
+    useCallback((y: number) => indexAt(offsetsRef.current, y), []),
   );
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => rowHeight,
+    estimateSize: (i) => (offsets[i + 1] ?? 0) - (offsets[i] ?? 0) || rowHeight,
     overscan: 12,
   });
-  // UI switch: drop cached sizes so every row re-lays out at the new height.
-  useEffect(() => {
+  // UI switch, or new items in mixed-height lists (stacked panes, Outlook
+  // date headers): drop cached sizes before paint so every row lays out at its
+  // height. Uniform rows only re-measure when the height changes.
+  const sizesKey = stacked || outlook ? offsets : rowHeight;
+  useLayoutEffect(() => {
     virtualizer.measure();
-  }, [rowHeight, virtualizer]);
+  }, [sizesKey, virtualizer]);
 
   // Keep the keyboard cursor on screen. Only scrolls when the selected row is
   // actually out of view, so hovering a visible row never triggers a scroll.
@@ -330,12 +331,12 @@ export function ThreadList({
       (it) => it.kind === "thread" && it.thread.id === selectedThreadId,
     );
     if (idx < 0) return;
-    const top = idx * rowHeight;
-    const bottom = top + rowHeight;
-    if (top < el.scrollTop || bottom > el.scrollTop + el.clientHeight) {
+    const top = offsetsRef.current[idx] ?? 0;
+    const bottom = offsetsRef.current[idx + 1] ?? top;
+    if (outlook || top < el.scrollTop || bottom > el.scrollTop + el.clientHeight) {
       virtualizer.scrollToIndex(idx, { align: "auto" });
     }
-  }, [selectedThreadId, virtualizer, rowHeight]);
+  }, [selectedThreadId, virtualizer, outlook]);
 
   // Infinite scroll.
   const virtualItems = virtualizer.getVirtualItems();
@@ -350,7 +351,7 @@ export function ThreadList({
     <div className="relative flex min-h-0 flex-1">
       <div
         ref={scrollRef}
-        // Superhuman: the list is a plain white sheet; only the side pane is tinted.
+        // The list is a plain white sheet.
         className="min-h-0 flex-1 overflow-y-auto bg-bg1"
       >
         <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
@@ -361,7 +362,8 @@ export function ThreadList({
             if (item.kind === "header") {
               return (
                 <div key={`h-${item.key}`} className={`absolute inset-x-0${shifting ? " co-row-shift" : ""}`} style={style}>
-                  <DateHeader label={item.label} subtitle={item.subtitle} avatarUi={avatarUi} />
+                  {outlook ? <div className="ol-date">{item.label}</div>
+                    : <DateHeader label={item.label} subtitle={item.subtitle} avatarUi={avatarUi} />}
                 </div>
               );
             }
@@ -398,7 +400,14 @@ export function ThreadList({
                 className={`absolute inset-x-0${item.nested ? " ps-8" : ""}${shifting ? " co-row-shift" : ""}`}
                 style={style}
               >
-                <ThreadRow
+                {outlook ? (
+                  <button className="ol-row" data-thread-row={th.id} data-selected={th.id === selectedThreadId}
+                    data-checked={selection.includes(th.id)} data-unread={th.unreadCount > 0}
+                    onClick={e => handleRowClick(th.id, e)} onContextMenu={e => handleRowContextMenu(th.id, e)}
+                    onMouseEnter={() => handleRowHover(th.id)} onMouseLeave={() => handleRowHover(null)}>
+                    <OutlookRow thread={th} selfEmails={selfEmails} preview={showPreviews} />
+                  </button>
+                ) : <ThreadRow
                   thread={th}
                   selected={th.id === selectedThreadId}
                   checked={selection.includes(th.id)}
@@ -419,7 +428,8 @@ export function ThreadList({
                   avatarUi={avatarUi}
                   photos={photos}
                   showPreview={showPreviews}
-                />
+                  stacked={stacked}
+                />}
               </div>
             );
           })}
@@ -429,24 +439,35 @@ export function ThreadList({
         )}
       </div>
 
-      {!avatarUi && (
-        <ContactPane
-          thread={selectedThread}
-          recent={recentWithContact}
-          selfEmails={selfEmails}
-          onOpen={openThread}
-          className="hidden w-[340px] shrink-0 bg-bg0 lg:flex"
-        />
-      )}
-
-      {selection.length > 0 && (
-        <BulkBar count={selection.length} withPane={!avatarUi} onClear={clearSelection} />
-      )}
+      {/* The list runs full width; the correspondent's contact pane sits
+          beside the open conversation instead. */}
+      {selection.length > 0 && <BulkBar count={selection.length} onClear={clearSelection} />}
     </div>
   );
 }
 
 const noop = () => {};
+
+/** Item heights in the stacked (three panes) list. */
+function stackedSize(item: ListItem, previews: boolean): number {
+  if (item.kind === "header") return 34;
+  if (item.kind === "bundle") return 44;
+  if (item.kind === "bundleMore") return 36;
+  return previews ? 76 : 56;
+}
+
+/** The item under offset y: the last start at or above it (binary search). */
+function indexAt(offsets: number[], y: number): number {
+  let lo = 0;
+  let hi = offsets.length - 2;
+  if (hi < 0) return 0;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (offsets[mid]! <= y) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
 
 /** Sticky-looking date separator between thread rows (Today / Yesterday / …). */
 function DateHeader({
@@ -466,7 +487,7 @@ function DateHeader({
       </div>
     );
   }
-  // Superhuman: a quiet sentence-case label aligned with the sender column.
+  // A quiet sentence-case label aligned with the sender column.
   return (
     <div className="flex h-full items-end pb-1.5 pl-14">
       <span className="text-sm text-ink-faint">{label}</span>
@@ -474,16 +495,7 @@ function DateHeader({
   );
 }
 
-function BulkBar({
-  count,
-  withPane,
-  onClear,
-}: {
-  count: number;
-  /** Centre over the list only, leaving room for the contact pane. */
-  withPane: boolean;
-  onClear: () => void;
-}) {
+function BulkBar({ count, onClear }: { count: number; onClear: () => void }) {
   const { t } = useTranslation();
   const hint = useShortcutHint();
   const view = useUi(activeMailView);
@@ -491,7 +503,7 @@ function BulkBar({
     fn(buildCommandContext());
   };
   return (
-    <div ref={overlayExit} className={`pointer-events-none absolute inset-x-0 bottom-6 z-20 flex justify-center ${withPane ? "lg:pr-[340px]" : ""}`}>
+    <div ref={overlayExit} className="pointer-events-none absolute inset-x-0 bottom-6 z-20 flex justify-center">
       <div
         className="co-pop-in pointer-events-auto flex items-center gap-1 rounded-card border border-hairline bg-bg1 px-2 py-1.5 shadow-elev-2"
       >

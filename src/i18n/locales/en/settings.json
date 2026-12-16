@@ -1,4 +1,11 @@
 {
+  "layout": {
+    "label": "Layout",
+    "hint": "How the app is laid out. Only on this device.",
+    "classic": "Classic",
+    "panes": "Three panes",
+    "focus": "Focus"
+  },
   "trayBadge": {
     "label": "Tray icon count",
     "hint": "Show the unread count on the system tray icon and in its tooltip.",
@@ -34,7 +41,8 @@
     "calendar": "Calendar",
     "shortcuts": "Shortcuts",
     "about": "About",
-    "mcp": "AI clients (MCP)"
+    "mcp": "AI clients (MCP)",
+    "labs": "Labs"
   },
   "navigation": {
     "general": "General",
@@ -724,6 +732,10 @@
     "cancel": "Cancel"
   },
   "betaUi": {
+    "threadStyleLabel": "Thread style",
+    "threadStyleHint": "How an open conversation looks in Focus. Classic shows it flat on a white page, with the contact pane beside it on wide windows. The mail list follows Inbox UI.",
+    "threadStyleFocus": "Focus",
+    "threadStyleClassic": "Classic",
     "toolbarIconsLabel": "Icon-only toolbar",
     "toolbarIconsHint": "Show icons instead of labels for Calendar, Compose, and the account menu.",
     "commandBarLabel": "Command bar",
@@ -851,16 +863,29 @@
     "upToDate": "You're on the latest version.",
     "updateAvailable": "Version {{version}} is available.",
     "restartInstall": "Restart & install",
-    "downloadRestart": "Download & restart",
+    "downloadUpdate": "Download update",
+    "downloadUpdateLabel": "Update available. Download update",
+    "retryDownload": "Retry download",
+    "autoDownload": "Automatically download updates when available",
+    "autoDownloadHint": "Comail downloads the update and waits for you to restart and install.",
     "updateReady": "Update available",
-    "downloadUpdateLabel": "Update available. Download and restart",
     "preparingUpdate": "Preparing update…",
     "downloading": "Downloading update… {{percent}}%",
     "downloadingUnknown": "Downloading update…",
     "installing": "Installing update…",
     "logs": "Logs",
     "logsHint": "Open the folder where log files are stored on this computer.",
-    "openLogs": "View logs folder"
+    "openLogs": "View logs folder",
+    "barUpdate": "Update to {{version}}",
+    "barUpdateShort": "Update",
+    "barDownloading": "Downloading {{percent}}%",
+    "barDownloadingUnknown": "Downloading…",
+    "barRestart": "Restart to update",
+    "barInstalling": "Installing…",
+    "barRetry": "Retry update",
+    "updateNetworkError": "Couldn't reach the update server. Check your connection and try again.",
+    "updateDownloadFailed": "The update didn't download. Try again.",
+    "restartFailed": "The update is installed but Comail couldn't restart. Quit and reopen Comail."
   },
   "storage": {
     "folderLabel": "Data folder",
@@ -1024,7 +1049,8 @@
     "shortcuts": "Change the keys for any command. Click a shortcut to record new keys.",
     "about": "Version, updates and diagnostics.",
     "storage": "Where your mail data lives on this computer, and moving it to another drive.",
-    "mcp": "Let Claude, ChatGPT, Cursor, VS Code and other AI apps use your mail through MCP."
+    "mcp": "Let Claude, ChatGPT, Cursor, VS Code and other AI apps use your mail through MCP.",
+    "labs": "Early features you can switch on for yourself. Turn one off any time to go back."
   },
   "rag": {
     "toggleLabel": "Semantic search",
@@ -1099,13 +1125,13 @@
   "font": {
     "label": "Font",
     "hint": "Change the app font. Emails keep their original fonts.",
-    "system": "System",
+    "system": "Default (Inter)",
     "custom": "Custom Google Font",
     "customPlaceholder": "Any Google Font, e.g. Poppins",
     "apply": "Apply",
     "browse": "Browse fonts",
-    "loadFailed": "Couldn't load the font \"{{name}}\" from Google Fonts. Using the system font.",
-    "useSystem": "Use system font",
+    "loadFailed": "Couldn't load the font \"{{name}}\" from Google Fonts. Using the default font.",
+    "useSystem": "Use default font",
     "customActive": "Using {{name}} from Google Fonts"
   },
   "mcp": {
@@ -1433,5 +1459,9 @@
     "clockAuto": "Automatic",
     "clock24": "24-hour",
     "clock12": "12-hour"
+  },
+  "labs": {
+    "outlookLabel": "Outlook classic look",
+    "outlookHint": "Try a layout that looks like classic Outlook: ribbon, folder pane, message list and reading pane side by side. Turn it off to go back to your usual layout."
   }
 }

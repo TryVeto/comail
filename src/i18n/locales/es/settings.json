@@ -1,4 +1,11 @@
 {
+  "layout": {
+    "label": "Diseño",
+    "hint": "Cómo se organiza la aplicación. Solo en este dispositivo.",
+    "classic": "Clásico",
+    "panes": "Tres paneles",
+    "focus": "Focus"
+  },
   "trayBadge": {
     "label": "Contador en el icono de la bandeja",
     "hint": "Muestra el número de no leídos en el icono de la bandeja del sistema y en su descripción emergente.",
@@ -723,6 +730,10 @@
     "cancel": "Cancelar"
   },
   "betaUi": {
+    "threadStyleLabel": "Estilo de conversaciones",
+    "threadStyleHint": "Cómo se ve una conversación abierta en Focus. Clásico la muestra plana sobre una página blanca, con el panel de contacto al lado en ventanas anchas. La lista sigue la interfaz de la bandeja.",
+    "threadStyleFocus": "Focus",
+    "threadStyleClassic": "Clásico",
     "toolbarIconsLabel": "Barra de herramientas solo con iconos",
     "toolbarIconsHint": "Muestra iconos en lugar de etiquetas para Calendario, Redactar y el menú de la cuenta.",
     "commandBarLabel": "Barra de comandos",
@@ -850,13 +861,28 @@
     "upToDate": "Tienes la última versión.",
     "updateAvailable": "La versión {{version}} está disponible.",
     "restartInstall": "Reiniciar e instalar",
+    "downloadUpdate": "Descargar actualización",
+    "downloadUpdateLabel": "Actualización disponible. Descargar actualización",
+    "retryDownload": "Reintentar descarga",
+    "autoDownload": "Descargar actualizaciones automáticamente cuando estén disponibles",
+    "autoDownloadHint": "Comail descarga la actualización y espera a que reinicies e instales.",
     "preparingUpdate": "Preparando actualización…",
     "downloading": "Descargando actualización… {{percent}} %",
     "downloadingUnknown": "Descargando actualización…",
     "installing": "Instalando actualización…",
     "logs": "Registros",
     "logsHint": "Abre la carpeta donde se guardan los archivos de registro en este ordenador.",
-    "openLogs": "Ver carpeta de registros"
+    "openLogs": "Ver carpeta de registros",
+    "barUpdate": "Actualizar a {{version}}",
+    "barUpdateShort": "Actualizar",
+    "barDownloading": "Descargando {{percent}} %",
+    "barDownloadingUnknown": "Descargando…",
+    "barRestart": "Reiniciar para actualizar",
+    "barInstalling": "Instalando…",
+    "barRetry": "Reintentar",
+    "updateNetworkError": "No se pudo conectar con el servidor de actualizaciones. Revisa tu conexión e inténtalo de nuevo.",
+    "updateDownloadFailed": "No se pudo descargar la actualización. Inténtalo de nuevo.",
+    "restartFailed": "La actualización está instalada, pero Comail no pudo reiniciarse. Cierra y vuelve a abrir Comail."
   },
   "storage": {
     "folderLabel": "Carpeta de datos",
@@ -1095,13 +1121,13 @@
   "font": {
     "label": "Fuente",
     "hint": "Cambia la fuente de la aplicación. Los correos conservan sus propias fuentes.",
-    "system": "Sistema",
+    "system": "Predeterminada (Inter)",
     "custom": "Fuente de Google personalizada",
     "customPlaceholder": "Cualquier fuente de Google, p. ej. Poppins",
     "apply": "Aplicar",
     "browse": "Explorar fuentes",
-    "loadFailed": "No se pudo cargar la fuente \"{{name}}\" desde Google Fonts. Se usa la fuente del sistema.",
-    "useSystem": "Usar fuente del sistema",
+    "loadFailed": "No se pudo cargar la fuente \"{{name}}\" desde Google Fonts. Se usa la fuente predeterminada.",
+    "useSystem": "Usar fuente predeterminada",
     "customActive": "Usando {{name}} de Google Fonts"
   },
   "mcp": {

@@ -101,6 +101,10 @@ enum PriorityFetchCmd {
         attachment_id: i64,
         complete: oneshot::Sender<std::result::Result<Vec<u8>, String>>,
     },
+    CreateArchiveFolder {
+        name: String,
+        complete: oneshot::Sender<Result<()>>,
+    },
 }
 
 impl AccountHandle {
@@ -165,6 +169,18 @@ impl AccountHandle {
         .map_err(|_| CoreError::Imap("attachment request timed out".into()))?
         .map_err(|_| CoreError::Other("attachment reader stopped".into()))?
         .map_err(CoreError::Other)
+    }
+
+    /// Create an Archive folder called `name` on the server and record it.
+    pub async fn create_archive_folder(&self, name: String) -> Result<()> {
+        let (complete, result) = oneshot::channel();
+        self.body_tx
+            .send(PriorityFetchCmd::CreateArchiveFolder { name, complete })
+            .map_err(|_| CoreError::Other("message reader stopped".into()))?;
+        tokio::time::timeout(imap::ATTACHMENT_TIMEOUT, result)
+            .await
+            .map_err(|_| CoreError::Imap("creating the Archive folder timed out".into()))?
+            .map_err(|_| CoreError::Other("message reader stopped".into()))?
     }
 }
 
@@ -844,6 +860,30 @@ async fn run_body_fetcher(
                     }
                 }
                 let _ = complete.send(result.map_err(|error| error.to_string()));
+                continue;
+            }
+            PriorityFetchCmd::CreateArchiveFolder { name, complete } => {
+                // Retry once on a fresh connection, as servers close idle ones.
+                // A repeated CREATE is safe: an existing folder counts as made.
+                let mut result = Err(CoreError::Other("folder creation did not run".into()));
+                for _ in 0..2 {
+                    if session.is_none() {
+                        match connect(&ctx, &config).await {
+                            Ok(value) => session = Some(value),
+                            Err(error) => {
+                                result = Err(error);
+                                break;
+                            }
+                        }
+                    }
+                    let s = session.as_mut().expect("connected message reader");
+                    result = create_archive_folder(&ctx, &config, s, &name).await;
+                    if result.is_ok() {
+                        break;
+                    }
+                    session.take();
+                }
+                let _ = complete.send(result);
                 continue;
             }
             PriorityFetchCmd::Body(first) => first,
@@ -1749,6 +1789,105 @@ async fn discover_folders(
         .await
 }
 
+/// Create the Archive folder an account lacks, then rediscover folders: name
+/// detection gives the new folder its role. It goes under the same parent as
+/// Trash, Sent or Drafts, such as `INBOX.` on servers that keep every folder
+/// there.
+async fn create_archive_folder(
+    ctx: &SyncCtx,
+    config: &AccountConfig,
+    session: &mut Session,
+    name: &str,
+) -> Result<()> {
+    let account_id = config.id;
+    let name = name.to_string();
+    let path = ctx
+        .db
+        .read(move |conn| {
+            let sibling = [roles::TRASH, roles::SENT, roles::DRAFTS]
+                .into_iter()
+                .map(|role| repo::folders::by_role(conn, account_id, role))
+                .find_map(Result::transpose)
+                .transpose()?;
+            Ok(archive_folder_path(sibling.as_ref(), &name))
+        })
+        .await?;
+    // CREATE fails when the folder already exists, such as after a lost reply
+    // to an earlier try. Discovery tells whether the folder is there either way.
+    let created = imap::create_folder(session, &path).await;
+    discover_folders(ctx, config, session).await?;
+    let found = ctx
+        .db
+        .read(move |conn| Ok(repo::folders::by_role(conn, account_id, roles::ARCHIVE)?.is_some()))
+        .await?;
+    match (found, created) {
+        (true, _) => Ok(()),
+        (false, Err(error)) => Err(error),
+        (false, Ok(())) => Err(CoreError::NotFound(format!(
+            "created folder {path} is not listed as an Archive folder"
+        ))),
+    }
+}
+
+/// The wire name for an Archive folder called `name`, next to `sibling`.
+fn archive_folder_path(sibling: Option<&Folder>, name: &str) -> String {
+    let parent = sibling.and_then(|folder| {
+        let delimiter = folder.delimiter.as_deref().filter(|d| !d.is_empty())?;
+        let (parent, _) = folder.imap_name.rsplit_once(delimiter)?;
+        Some(format!("{parent}{delimiter}"))
+    });
+    format!("{}{}", parent.unwrap_or_default(), imap::utf7::encode(name))
+}
+
+#[cfg(test)]
+mod archive_folder_tests {
+    use super::archive_folder_path;
+    use crate::db::repo::folders::{Folder, RoleSource};
+
+    fn trash(imap_name: &str, delimiter: Option<&str>) -> Folder {
+        Folder {
+            id: 1,
+            account_id: 1,
+            imap_name: imap_name.into(),
+            delimiter: delimiter.map(Into::into),
+            role: Some("trash".into()),
+            role_source: RoleSource::SpecialUse,
+            uidvalidity: None,
+            uidnext: None,
+            highestmodseq: None,
+            last_seen_uid: 0,
+            backfill_cursor: None,
+            backfill_done: false,
+        }
+    }
+
+    #[test]
+    fn archive_folder_goes_next_to_trash_in_modified_utf7() {
+        // 163.com: Trash ("Deleted" in Chinese) is at the top level.
+        let top = trash("&XfJSIJZk-", Some("/"));
+        assert_eq!(
+            archive_folder_path(Some(&top), "\u{5f52}\u{6863}"),
+            "&X1JoYw-"
+        );
+        // Servers that keep every folder under INBOX.
+        let nested = trash("INBOX.Trash", Some("."));
+        assert_eq!(
+            archive_folder_path(Some(&nested), "Archive"),
+            "INBOX.Archive"
+        );
+        assert_eq!(
+            archive_folder_path(Some(&nested), "L\u{1b0}u tr\u{1eef}"),
+            "INBOX.L&AbA-u tr&Hu8-"
+        );
+        // No delimiter, or no folder to go by: the top level.
+        assert_eq!(
+            archive_folder_path(Some(&trash("Trash", None)), "Archive"),
+            "Archive"
+        );
+        assert_eq!(archive_folder_path(None, "Archivo"), "Archivo");
+    }
+}
+
 async fn sync_folder(
     ctx: &SyncCtx,
     config: &AccountConfig,
@@ -2175,6 +2314,47 @@ mod stable_identity_backfill_tests {
     }
 }
 
+/// Growing pause after repeated failures: 1 minute, doubling, at most an hour.
+#[derive(Default)]
+struct Backoff {
+    failures: u32,
+    until: Option<std::time::Instant>,
+}
+
+impl Backoff {
+    const FIRST: std::time::Duration = std::time::Duration::from_secs(60);
+    const MAX: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+    fn waiting(&self) -> bool {
+        self.until
+            .is_some_and(|until| std::time::Instant::now() < until)
+    }
+
+    /// Record a failure; returns how long to wait before the next try.
+    fn fail(&mut self) -> std::time::Duration {
+        self.failures = self.failures.saturating_add(1);
+        let pause = Self::FIRST
+            .saturating_mul(1 << (self.failures - 1).min(6))
+            .min(Self::MAX);
+        self.until = Some(std::time::Instant::now() + pause);
+        pause
+    }
+}
+
+#[cfg(test)]
+mod backoff_tests {
+    use super::Backoff;
+
+    #[test]
+    fn pauses_double_from_a_minute_up_to_an_hour() {
+        let mut b = Backoff::default();
+        assert!(!b.waiting());
+        let secs: Vec<u64> = (0..9).map(|_| b.fail().as_secs()).collect();
+        assert_eq!(secs, [60, 120, 240, 480, 960, 1920, 3600, 3600, 3600]);
+        assert!(b.waiting());
+    }
+}
+
 /// Dedicated header-backfill connection. Performs first-time folder backfills
 /// and extends the historical window on its own IMAP session, so the sync
 /// actor's cycles stay short (actions, new-mail checks, reconciliation) and it
@@ -2189,6 +2369,13 @@ async fn run_history_backfill(
 ) {
     let account_id = config.id;
     let mut session: Option<Session> = None;
+    // A folder that keeps failing (an Outlook Archive whose header fetch
+    // always times out) and a server that refuses to connect are retried
+    // with growing pauses, not on every tick: reconnecting every minute
+    // forever got an Outlook account throttled until sign-in itself failed.
+    let mut folder_backoff: std::collections::HashMap<i64, Backoff> =
+        std::collections::HashMap::new();
+    let mut connect_backoff = Backoff::default();
     loop {
         if let Ok(None) =
             tokio::time::timeout(std::time::Duration::from_secs(CYCLE_SECS), rx.recv()).await
@@ -2196,6 +2383,9 @@ async fn run_history_backfill(
             return; // channel closed: account removed / shutdown
         }
         while rx.try_recv().is_ok() {} // coalesce piled-up nudges
+        if connect_backoff.waiting() {
+            continue;
+        }
 
         // Folders whose step failed this round wait for the next nudge/tick,
         // while the others keep going.
@@ -2240,15 +2430,26 @@ async fn run_history_backfill(
                 if folder.backfill_cursor.is_some() && folder.backfill_done {
                     continue;
                 }
-                if failed_folders.contains(&folder.id) {
+                if failed_folders.contains(&folder.id)
+                    || folder_backoff.get(&folder.id).is_some_and(Backoff::waiting)
+                {
                     continue;
                 }
                 if session.is_none() {
                     match connect(&ctx, &config).await {
-                        Ok(s) => session = Some(s),
+                        Ok(s) => {
+                            session = Some(s);
+                            connect_backoff = Backoff::default();
+                        }
                         Err(e) => {
-                            tracing::warn!(account_id, error = %e, "history backfill: connect failed");
-                            break 'work; // retry on the next nudge/tick
+                            let pause = connect_backoff.fail();
+                            tracing::warn!(
+                                account_id,
+                                error = %e,
+                                retry_in_secs = pause.as_secs(),
+                                "history backfill: connect failed",
+                            );
+                            break 'work;
                         }
                     }
                 }
@@ -2279,14 +2480,17 @@ async fn run_history_backfill(
                 match step {
                     Ok(()) => {
                         progressed = true;
+                        folder_backoff.remove(&folder.id);
                         // New headers mean new missing bodies.
                         let _ = pool_tx.send(());
                     }
                     Err(e) => {
+                        let pause = folder_backoff.entry(folder.id).or_default().fail();
                         tracing::warn!(
                             account_id,
                             folder = %folder.imap_name,
                             error = %e,
+                            retry_in_secs = pause.as_secs(),
                             "history backfill: step failed; dropping session",
                         );
                         // The stream may hold an unread response; never reuse it.
@@ -3240,6 +3444,42 @@ fn gmail_label_alias(tx: &rusqlite::Transaction, folder_id: Option<i64>) -> Resu
         .is_some_and(|f| matches!(f.role.as_deref(), None | Some(roles::ALL))))
 }
 
+/// The local row of a message Comail sent through Gmail, waiting for its Sent
+/// copy. Gmail files every SMTP submission in Sent itself, so no private copy
+/// is appended and `file_sent` never verifies the snapshot (#228). Only a row
+/// that never held a server identity qualifies, and only when it is the sole
+/// candidate and no row already holds this Gmail message.
+fn gmail_local_send(
+    tx: &rusqlite::Transaction,
+    account_id: i64,
+    folder_id: i64,
+    mid: &str,
+    gm_msgid: &str,
+) -> Result<Option<i64>> {
+    let mut stmt = tx.prepare(
+        "SELECT m.id FROM messages m
+         JOIN private_sent_snapshots s ON s.message_id=m.id AND s.verified=0 AND s.awaiting_uid=1
+         WHERE m.account_id=?1 AND m.message_id=?2 AND m.folder_id=?3 AND m.uid IS NULL
+           AND m.gm_msgid IS NULL AND m.is_outgoing=1 AND m.is_draft=0
+           AND NOT EXISTS(SELECT 1 FROM pending_actions a WHERE a.message_id=m.id
+                          AND a.state IN ('pending','inflight'))
+           AND NOT EXISTS(SELECT 1 FROM reset_message_rows r WHERE r.message_id=m.id)
+           AND NOT EXISTS(SELECT 1 FROM unverified_move_messages u WHERE u.message_id=m.id)
+           AND NOT EXISTS(SELECT 1 FROM messages o WHERE o.account_id=?1 AND o.gm_msgid=?4)
+         LIMIT 2",
+    )?;
+    let ids = stmt
+        .query_map(
+            rusqlite::params![account_id, mid, folder_id, gm_msgid],
+            |r| r.get(0),
+        )?
+        .collect::<rusqlite::Result<Vec<i64>>>()?;
+    Ok(match ids.as_slice() {
+        [id] => Some(*id),
+        _ => None,
+    })
+}
+
 fn reuse_header(
     tx: &rusqlite::Transaction,
     folder: &Folder,
@@ -3260,6 +3500,23 @@ fn reuse_header(
         // short deferral leaves unrelated same-ID mail independently retryable.
         repo::sync_failures::record_header(tx, folder_id, fh.uid.into(), Some(now_ms()+1_000),
             "awaiting private Sent filing")?;
+        return Ok(true);
+    }
+    if gmail
+        && folder.role.as_deref() == Some(roles::SENT)
+        && let Some(gm) = fh.gm_msgid.as_deref()
+        && let Some(local) = gmail_local_send(tx, account_id, folder_id, mid, gm)?
+    {
+        repo::messages::set_uid_and_folder(tx, local, folder_id, Some(fh.uid.into()))?;
+        tx.execute(
+            "UPDATE messages SET gm_msgid=?2 WHERE id=?1",
+            rusqlite::params![local, gm],
+        )?;
+        tx.execute(
+            "UPDATE private_sent_snapshots SET verified=1 WHERE message_id=?1",
+            [local],
+        )?;
+        repo::sync_failures::clear_header(tx, folder_id, fh.uid.into())?;
         return Ok(true);
     }
     let identity = imap::FetchedIdentity {

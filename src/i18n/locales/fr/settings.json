@@ -1,4 +1,11 @@
 {
+  "layout": {
+    "label": "Disposition",
+    "hint": "L'organisation de l'application. Sur cet appareil uniquement.",
+    "classic": "Classique",
+    "panes": "Trois volets",
+    "focus": "Focus"
+  },
   "trayBadge": {
     "label": "Nombre sur l'icône de notification",
     "hint": "Affiche le nombre de non lus sur l'icône de la zone de notification et dans son info-bulle.",
@@ -723,6 +730,10 @@
     "cancel": "Annuler"
   },
   "betaUi": {
+    "threadStyleLabel": "Style des conversations",
+    "threadStyleHint": "L'apparence d'une conversation ouverte dans Focus. Classique l'affiche à plat sur une page blanche, avec le volet contact à côté sur les grandes fenêtres. La liste suit l'interface de la boîte de réception.",
+    "threadStyleFocus": "Focus",
+    "threadStyleClassic": "Classique",
     "toolbarIconsLabel": "Barre d'outils en icônes seules",
     "toolbarIconsHint": "Afficher des icônes au lieu des libellés pour Calendrier, Écrire et le menu du compte.",
     "commandBarLabel": "Barre de commandes",
@@ -850,13 +861,28 @@
     "upToDate": "Vous avez la dernière version.",
     "updateAvailable": "La version {{version}} est disponible.",
     "restartInstall": "Redémarrer et installer",
+    "downloadUpdate": "Télécharger la mise à jour",
+    "downloadUpdateLabel": "Mise à jour disponible. Télécharger la mise à jour",
+    "retryDownload": "Réessayer le téléchargement",
+    "autoDownload": "Télécharger automatiquement les mises à jour disponibles",
+    "autoDownloadHint": "Comail télécharge la mise à jour et attend que vous redémarriez pour l’installer.",
     "preparingUpdate": "Préparation de la mise à jour…",
     "downloading": "Téléchargement de la mise à jour… {{percent}} %",
     "downloadingUnknown": "Téléchargement de la mise à jour…",
     "installing": "Installation de la mise à jour…",
     "logs": "Journaux",
     "logsHint": "Ouvrir le dossier où les fichiers journaux sont stockés sur cet ordinateur.",
-    "openLogs": "Afficher le dossier des journaux"
+    "openLogs": "Afficher le dossier des journaux",
+    "barUpdate": "Mettre à jour vers {{version}}",
+    "barUpdateShort": "Mettre à jour",
+    "barDownloading": "Téléchargement {{percent}} %",
+    "barDownloadingUnknown": "Téléchargement…",
+    "barRestart": "Redémarrer pour mettre à jour",
+    "barInstalling": "Installation…",
+    "barRetry": "Réessayer",
+    "updateNetworkError": "Impossible de joindre le serveur de mises à jour. Vérifiez votre connexion et réessayez.",
+    "updateDownloadFailed": "La mise à jour n'a pas pu être téléchargée. Réessayez.",
+    "restartFailed": "La mise à jour est installée, mais Comail n'a pas pu redémarrer. Quittez et rouvrez Comail."
   },
   "storage": {
     "folderLabel": "Dossier de données",
@@ -1095,13 +1121,13 @@
   "font": {
     "label": "Police",
     "hint": "Changez la police de l’application. Les e-mails conservent leurs polices d’origine.",
-    "system": "Système",
+    "system": "Par défaut (Inter)",
     "custom": "Police Google personnalisée",
     "customPlaceholder": "N'importe quelle police Google, ex. Poppins",
     "apply": "Appliquer",
     "browse": "Parcourir les polices",
-    "loadFailed": "Impossible de charger la police « {{name}} » depuis Google Fonts. Police système utilisée.",
-    "useSystem": "Utiliser la police système",
+    "loadFailed": "Impossible de charger la police « {{name}} » depuis Google Fonts. Police par défaut utilisée.",
+    "useSystem": "Utiliser la police par défaut",
     "customActive": "{{name}} (Google Fonts) utilisée"
   },
   "mcp": {

@@ -1,16 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useUi } from "../stores/ui";
+import { queryClient } from "../queries/client";
+import { SPLIT_IMPORTANT, useUi } from "../stores/ui";
 import { advanceAfter, buildCommandContext } from "./context";
-import { setPointerForTest } from "./hoverTarget";
+import { cursorToPointer, setPointerForTest } from "./hoverTarget";
 
 // The row "under the mouse": a stand-in for document.elementFromPoint.
 let hovered: number | null = null;
+/** A bundle row under the mouse: its data-bundle-threads value. */
+let hoveredBundle: string | null = null;
 
 beforeEach(() => {
   hovered = null;
+  hoveredBundle = null;
   vi.stubGlobal("document", {
     elementFromPoint: () => ({
-      closest: () => (hovered == null ? null : { getAttribute: () => String(hovered) }),
+      closest: (selector: string) => {
+        if (selector.includes("data-thread-row")) return hovered == null ? null : { getAttribute: () => String(hovered) };
+        return hoveredBundle == null ? null : { getAttribute: () => hoveredBundle };
+      },
     }),
   });
   useUi.setState(useUi.getInitialState(), true);
@@ -76,11 +83,63 @@ describe("hover target (#143)", () => {
     expect(buildCommandContext().targets).toEqual([3]);
   });
 
+  it("acts on a hovered bundle's emails, never on the cursor (#239)", () => {
+    hoveredBundle = "7,8";
+    expect(buildCommandContext().targets).toEqual([7, 8]);
+    // A bundle with more than it shows: no target at all, not the cursor.
+    hoveredBundle = "";
+    expect(buildCommandContext().targets).toEqual([]);
+  });
+
+  it("moves the cursor onto the row under the mouse (#239)", () => {
+    hovered = 3;
+    cursorToPointer();
+    expect(useUi.getState()).toMatchObject({ selectedThreadId: 3, selectedIndex: 2 });
+    // Not while an email is open or rows are checked, and not onto a bundle.
+    useUi.setState({ selectedThreadId: 1, selectedIndex: 0, openThreadId: 2 });
+    cursorToPointer();
+    expect(useUi.getState().selectedThreadId).toBe(1);
+    useUi.setState({ openThreadId: null, selection: [4] });
+    cursorToPointer();
+    expect(useUi.getState().selectedThreadId).toBe(1);
+    useUi.setState({ selection: [] });
+    hovered = null;
+    hoveredBundle = "7";
+    cursorToPointer();
+    expect(useUi.getState().selectedThreadId).toBe(1);
+  });
+
   it("keeps the cursor in place after acting on another row", () => {
     useUi.setState({ selectedThreadId: 3, selectedIndex: 2 });
     advanceAfter([2]);
     expect(useUi.getState()).toMatchObject({ selectedThreadId: 3, selectedIndex: 1 });
     advanceAfter([3]);
     expect(useUi.getState()).toMatchObject({ selectedThreadId: 4, selectedIndex: 2 });
+  });
+
+  it("keeps the open email when a different row leaves (three panes)", () => {
+    useUi.setState({ openThreadId: 1, selectedThreadId: 1, selectedIndex: 0 });
+    advanceAfter([3]);
+    expect(useUi.getState()).toMatchObject({ openThreadId: 1, selectedThreadId: 1, selectedIndex: 0 });
+  });
+
+  it("still opens the next email when the open one leaves", () => {
+    useUi.setState({ openThreadId: 2, selectedThreadId: 2, selectedIndex: 1 });
+    advanceAfter([2]);
+    expect(useUi.getState()).toMatchObject({ openThreadId: 3, selectedThreadId: 3, selectedIndex: 1 });
+  });
+
+  it("returns to the list when the open email was never in it (a bundle's only email)", () => {
+    useUi.setState({ openThreadId: 99, selectedThreadId: 1, selectedIndex: 0 });
+    advanceAfter([99]);
+    expect(useUi.getState()).toMatchObject({ openThreadId: null, selectedThreadId: 1 });
+  });
+
+  it("goes back to Important when the last email of a bundled tab leaves", () => {
+    queryClient.setQueryData(["settings"], { inboxUi: "avatar" });
+    useUi.setState({ view: "inbox", splitId: 7, visibleThreadIds: [5], openThreadId: 5, selectedThreadId: 5 });
+    advanceAfter([5]);
+    expect(useUi.getState()).toMatchObject({ splitId: SPLIT_IMPORTANT, openThreadId: null });
+    queryClient.removeQueries({ queryKey: ["settings"] });
   });
 });

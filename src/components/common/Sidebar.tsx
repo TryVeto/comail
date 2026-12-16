@@ -425,7 +425,7 @@ function SideRow({
 }
 
 /** Recursive nested list of user IMAP folders. */
-function FolderTree({
+export function FolderTree({
   nodes,
   depth,
   folderFilter,

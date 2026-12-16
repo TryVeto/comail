@@ -23,6 +23,7 @@ mod mail_tls;
 pub mod mcp;
 pub mod mime;
 pub mod models;
+pub mod notice;
 pub mod oauth;
 pub mod otp;
 pub mod preview;
@@ -1565,6 +1566,33 @@ impl Core {
         self.db
             .read(move |conn| repo::folders::list_info(conn, account_id))
             .await
+    }
+
+    /// Create an Archive folder on the server for an account with nowhere to
+    /// archive to (no Archive and no All Mail), named in the UI `language`.
+    /// Does nothing when the account already has one.
+    pub async fn create_archive_folder(&self, account_id: i64, language: String) -> Result<()> {
+        let has_target = self
+            .db
+            .read(move |conn| {
+                Ok(
+                    repo::folders::by_role(conn, account_id, roles::ARCHIVE)?.is_some()
+                        || repo::folders::by_role(conn, account_id, roles::ALL)?.is_some(),
+                )
+            })
+            .await?;
+        if has_target {
+            return Ok(());
+        }
+        let handle = self
+            .handles
+            .read()
+            .await
+            .get(&account_id)
+            .cloned()
+            .ok_or_else(|| CoreError::NotFound("account is not connected".into()))?;
+        let name = crate::sync::folder_map::archive_folder_name(&language);
+        handle.create_archive_folder(name.to_string()).await
     }
 
     // ---------- actions ----------
@@ -4323,6 +4351,21 @@ impl Core {
                 Ok(decision
                     .matched_split
                     .and_then(|id| rules.into_iter().find(|r| r.id == id)))
+            })
+            .await
+    }
+
+    /// Move threads into an inbox tab by hand (#227): `tab` is a route key,
+    /// "important", "other", "label:<id>" (a category) or "split:<id>".
+    pub async fn move_to_tab(&self, thread_ids: Vec<i64>, tab: String) -> Result<()> {
+        self.db
+            .write(move |conn| {
+                let tx = conn.transaction()?;
+                for id in &thread_ids {
+                    route::move_to_tab(&tx, *id, &tab)?;
+                }
+                tx.commit()?;
+                Ok(())
             })
             .await
     }
@@ -7226,6 +7269,70 @@ mod bulk_undo_tests {
 }
 
 #[cfg(test)]
+mod no_archive_folder_tests {
+    use super::*;
+    use crate::db::testutil;
+
+    fn archive(thread_id: i64) -> PerformActionArgs {
+        PerformActionArgs {
+            kind: ActionKind::Archive,
+            thread_ids: vec![thread_id],
+            params: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn archiving_with_nowhere_to_archive_to_names_the_cause() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::start(Paths::for_tests(dir.path())).await.unwrap();
+        // A 163.com-style account: an Inbox and a Trash, no Archive or All Mail.
+        let thread_id = core
+            .db
+            .write(|conn| {
+                let tx = conn.transaction()?;
+                testutil::seed_account(&tx);
+                tx.execute(
+                    "INSERT INTO folders(id,account_id,imap_name,role) VALUES (2,1,'Trash','trash')",
+                    [],
+                )?;
+                let (thread_id, _) =
+                    testutil::seed_message(&tx, "12306@rails.com.cn", "Payment notice", false);
+                tx.commit()?;
+                Ok(thread_id)
+            })
+            .await
+            .unwrap();
+
+        let error = core.perform_action(archive(thread_id)).await.unwrap_err();
+        assert_eq!(error.code(), "not_found");
+        assert_eq!(error.message_key(), Some("no_archive_folder"));
+        let queued: i64 = core
+            .db
+            .read(|conn| {
+                Ok(conn.query_row("SELECT COUNT(*) FROM pending_actions", [], |r| r.get(0))?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(queued, 0, "nothing changes when archiving fails");
+
+        // Once the account has an Archive folder, asking for one does nothing
+        // (no server is needed) and archiving goes ahead.
+        core.db
+            .write(|conn| {
+                conn.execute(
+                    "INSERT INTO folders(id,account_id,imap_name,role) VALUES (3,1,'&X1JoYw-','archive')",
+                    [],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        core.create_archive_folder(1, "zh".into()).await.unwrap();
+        core.perform_action(archive(thread_id)).await.unwrap();
+    }
+}
+
+#[cfg(test)]
 mod trash_regression_tests {
     use super::*;
     use crate::db::testutil;
@@ -7579,6 +7686,79 @@ mod trash_regression_tests {
     }
 
     #[test]
+    fn trashing_a_draft_saved_only_here_deletes_it_without_a_remote_move() {
+        let mut c = testutil::conn();
+        testutil::seed_account(&c);
+        c.execute_batch(
+            "INSERT INTO folders(id,account_id,imap_name,role) VALUES
+            (2,1,'Trash','trash'),(3,1,'Drafts','drafts'),(4,1,'Archive','archive');",
+        )
+        .unwrap();
+        let (tid, mid) = testutil::seed_message(&c, "me@test.dev", "local draft", false);
+        c.execute(
+            "UPDATE messages SET folder_id=3, uid=NULL, message_id=NULL, is_draft=1, is_outgoing=1
+             WHERE id=?1",
+            [mid],
+        )
+        .unwrap();
+        repo::threads::recompute(&c, tid).unwrap();
+
+        // Archiving has no server copy to file: nothing is queued, it is refiled here.
+        assert!(
+            apply_thread_action(&mut c, tid, ActionKind::Archive, None)
+                .unwrap()
+                .is_empty()
+        );
+        let folder: i64 = c
+            .query_row("SELECT folder_id FROM messages WHERE id=?1", [mid], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(folder, 4);
+
+        assert!(
+            apply_thread_action(&mut c, tid, ActionKind::Trash, None)
+                .unwrap()
+                .is_empty()
+        );
+        let left: i64 = c
+            .query_row("SELECT count(*) FROM messages WHERE id=?1", [mid], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(left, 0);
+        let queued: i64 = c
+            .query_row("SELECT count(*) FROM pending_actions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(queued, 0);
+    }
+
+    #[test]
+    fn trashing_a_server_draft_still_moves_it() {
+        let mut c = testutil::conn();
+        testutil::seed_account(&c);
+        c.execute_batch(
+            "INSERT INTO folders(id,account_id,imap_name,role) VALUES
+            (2,1,'Trash','trash'),(3,1,'Drafts','drafts');",
+        )
+        .unwrap();
+        let (tid, mid) = testutil::seed_message(&c, "me@test.dev", "server draft", false);
+        c.execute(
+            "UPDATE messages SET folder_id=3, uid=7, message_id='d@test.invalid', is_draft=1
+             WHERE id=?1",
+            [mid],
+        )
+        .unwrap();
+        repo::threads::recompute(&c, tid).unwrap();
+        assert_eq!(
+            apply_thread_action(&mut c, tid, ActionKind::Trash, None)
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[test]
     fn move_and_undo_capture_remote_identity_before_optimistic_changes() {
         let mut c = testutil::conn();
         testutil::seed_account(&c);
@@ -7900,6 +8080,45 @@ pub(crate) fn enqueue_move(
     )
 }
 
+/// A draft that only lives in Comail has no server copy to move: a remote
+/// move could never find it and failed a day later ("Could not verify remote
+/// move"), putting the draft back. Handle it here instead: Trash deletes it,
+/// as discarding it from the composer does; other moves only refile it
+/// locally. Returns false for anything with a server copy.
+fn move_local_draft(
+    tx: &rusqlite::Transaction,
+    msg_id: i64,
+    target: i64,
+    trash: bool,
+) -> Result<bool> {
+    if !is_local_only_draft(tx, msg_id)? {
+        return Ok(false);
+    }
+    if trash {
+        repo::messages::delete(tx, msg_id)?;
+    } else {
+        repo::messages::set_uid_and_folder(tx, msg_id, target, None)?;
+    }
+    Ok(true)
+}
+
+/// A draft saved only in Comail: no server UID and no move of it in flight
+/// or done (a move clears the UID until sync finds the moved copy).
+fn is_local_only_draft(tx: &rusqlite::Transaction, msg_id: i64) -> Result<bool> {
+    Ok(tx
+        .query_row(
+            "SELECT m.is_draft = 1 AND m.uid IS NULL AND NOT EXISTS(
+                 SELECT 1 FROM pending_actions p WHERE p.message_id = m.id
+                   AND p.kind IN ('move','trash','archive','unarchive','spam','not_spam')
+                   AND p.state IN ('pending','inflight','done'))
+             FROM messages m WHERE m.id = ?1",
+            [msg_id],
+            |r| r.get::<_, bool>(0),
+        )
+        .optional()?
+        .unwrap_or(false))
+}
+
 /// Optimistic local mutation + enqueue, in one transaction.
 /// Returns (action_id, account_id) pairs.
 #[cfg(test)]
@@ -8100,7 +8319,16 @@ fn apply_thread_action_tx(
                 } else {
                     None
                 })
-                .ok_or_else(|| CoreError::NotFound(format!("no {target_role} folder")))?;
+                .ok_or_else(|| {
+                    let error = CoreError::NotFound(format!("no {target_role} folder"));
+                    // The app offers to create an Archive folder (see
+                    // create_archive_folder), so name this cause apart.
+                    if kind == ActionKind::Archive {
+                        error.localized("no_archive_folder")
+                    } else {
+                        error
+                    }
+                })?;
             for (id, f, u, _r, _s, role) in &msgs {
                 let movable = match kind {
                     ActionKind::Archive => role == roles::INBOX || role == roles::DRAFTS,
@@ -8109,6 +8337,10 @@ fn apply_thread_action_tx(
                     _ => *f != Some(target),
                 };
                 if movable && f.is_some() {
+                    if u.is_none() && move_local_draft(tx, *id, target, kind == ActionKind::Trash)?
+                    {
+                        continue;
+                    }
                     let aid =
                         enqueue_move(tx, account_id, thread_id, *id, *f, *u, target, kind_str)?;
                     out.push((aid, account_id));
@@ -8141,6 +8373,9 @@ fn apply_thread_action_tx(
                 if (role == from_role || (kind == ActionKind::Unarchive && role == roles::ALL))
                     && f.is_some()
                 {
+                    if u.is_none() && move_local_draft(tx, *id, target, false)? {
+                        continue;
+                    }
                     let aid = enqueue_move(
                         tx,
                         account_id,
@@ -8161,6 +8396,9 @@ fn apply_thread_action_tx(
                 .ok_or_else(|| CoreError::Other("move requires targetFolderId".into()))?;
             for (id, f, u, _r, _s, _role) in &msgs {
                 if f.is_some() && *f != Some(target) {
+                    if u.is_none() && move_local_draft(tx, *id, target, false)? {
+                        continue;
+                    }
                     let aid = enqueue_move(tx, account_id, thread_id, *id, *f, *u, target, "move")?;
                     out.push((aid, account_id));
                 }

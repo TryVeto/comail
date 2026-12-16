@@ -91,6 +91,7 @@ export function buildListItems(
   now = Date.now(),
   sections?: ReadonlyMap<number, SectionHeader>,
   inline?: InlineBundles,
+  outlook = false,
 ): ListItem[] {
   if (inline) return buildInlineItems(threads, grouped, bundles, now, inline.expanded);
   const bundleItems: ListItem[] = bundles.map((bundle) => ({ kind: "bundle", bundle }));
@@ -106,7 +107,7 @@ export function buildListItems(
   const items: ListItem[] = [...bundleItems];
   let lastKey: string | null = null;
   for (const thread of threads) {
-    lastKey = pushDateHeader(items, thread.lastMessageAt, lastKey, now);
+    lastKey = pushDateHeader(items, thread.lastMessageAt, lastKey, now, outlook);
     items.push({ kind: "thread", thread });
   }
   return items;
@@ -138,8 +139,8 @@ function buildInlineItems(
 }
 
 /** Push a date header when `at` starts a new date group; returns the group key. */
-function pushDateHeader(items: ListItem[], at: number, lastKey: string | null, now: number): string {
-  const g = dateGroup(at, now);
+function pushDateHeader(items: ListItem[], at: number, lastKey: string | null, now: number, outlook = false): string {
+  const g = dateGroup(at, now, outlook);
   if (g.key !== lastKey) {
     items.push({
       kind: "header",
