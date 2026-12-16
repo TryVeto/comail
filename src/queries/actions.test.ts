@@ -1,7 +1,7 @@
 import { QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { call } from "../ipc/commands";
-import type { SearchResults, ThreadSummary } from "../ipc/types";
+import type { SearchResults, ThreadPage, ThreadSummary } from "../ipc/types";
 import { buildCommandContext } from "../keyboard/context";
 import { useUi } from "../stores/ui";
 import { applyOptimistic, findCachedSummary, performThreadAction } from "./actions";
@@ -274,6 +274,19 @@ describe("archiving with no Archive folder", () => {
     expect(useUi.getState().archiveFolderPrompt).toEqual({ threadIds: [7], accountIds: [1] });
     expect(useUi.getState().toasts).toEqual([]);
     expect(queryClient.getQueryData(["threads", "inbox"])).toEqual(inbox);
+  });
+
+  it("offers to create the folder when archiving mail only loaded in a collapsed bundle", async () => {
+    // The bundle is visible on Important, but its tab has not been opened.
+    queryClient.setQueryData<ThreadPage>(["bundles", 7, null, null], {
+      threads: [thread(7), thread(8), { ...thread(9), accountId: 2, accountEmail: "other@example.com" }],
+      nextCursor: null,
+    });
+    vi.mocked(call).mockRejectedValueOnce(new Error(noArchive));
+
+    await expect(performThreadAction("archive", [7, 8, 9])).resolves.toBe(false);
+    expect(useUi.getState().archiveFolderPrompt).toEqual({ threadIds: [7, 8, 9], accountIds: [1, 2] });
+    expect(useUi.getState().toasts).toEqual([]);
   });
 
   it("still reports the error when the account is unknown or the action is not archive", async () => {

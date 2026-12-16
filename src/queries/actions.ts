@@ -313,5 +313,11 @@ export function findCachedSummary(threadId: number): ThreadSummary | undefined {
     const hit = data?.threads.find((t) => t.id === threadId);
     if (hit) return hit;
   }
+  // A shortcut can target a collapsed bundle before its tab is opened.
+  const bundles = queryClient.getQueriesData<ThreadPage>({ queryKey: ["bundles"] });
+  for (const [, data] of bundles) {
+    const hit = data?.threads.find((t) => t.id === threadId);
+    if (hit) return hit;
+  }
   return undefined;
 }
