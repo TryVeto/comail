@@ -33,13 +33,9 @@ describe("parseNotice", () => {
     expect(parseNotice(md, "linux")?.body).toBe("For all. Everyone again.");
   });
 
-  it("parses the published NOTIFICATION.md", () => {
-    expect(parseNotice(noticeFile, "macos")?.body).toContain("Always Allow");
-    expect(parseNotice(noticeFile, "windows")?.body).not.toContain("Always Allow");
-    const n = parseNotice(noticeFile, "windows");
-    expect(n?.title).toBe("Comail is becoming slim.email");
-    expect(n?.body).toContain("31 December 2026");
-    expect(n?.id).toBe("slim-email-rename-2026-12");
+  it("publishes no notice in Veto builds (upstream's rename notice does not apply)", () => {
+    expect(parseNotice(noticeFile, "macos")).toBeNull();
+    expect(parseNotice(noticeFile, "windows")).toBeNull();
   });
 });
 
